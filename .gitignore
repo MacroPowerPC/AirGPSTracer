@@ -1,0 +1,33 @@
+# 本地私有配置与凭据（严禁提交）
+code/config.lua
+.env
+*.env
+!deploy/.env.example
+
+# 个人隐私数据、导出轨迹、数据库与日志
+server-live/
+code/导出/
+pclogs/
+pcconf/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.dmp
+
+# 历史含硬编码凭据的归档与内部个人笔记
+releases/
+notes/
+code/README.md
+docs/memory摘录-项目相关.md
+docs/项目历程汇总.md
+docs/LuaTools逆向与usercmd笔记.md
+docs/dsh-AirGPSTracer.md
+
+# 构建临时产物与缓存
+__pycache__/
+*.py[cod]
+hardware/power-supply/build/
+hardware/pt7-float-charger/build/
+.DS_Store
+Thumbs.db
