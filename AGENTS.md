@@ -14,10 +14,24 @@
    再通过 LuaTools 下载。LuaTools 项目目录只是工作副本，不是源码主本。
 5. 已发布版本归档在 `releases/vX.Y.Z/`，归档文件不再修改。
 
+## 三端同步与脱敏上传硬性规则（烧录 / 部署 / GitHub 步调一致）
+
+1. **统一发布闭环**：将 **生产服务器部署**、**Air780EGG 实机烧录**、**开发内容脱敏审计并及时推送至 GitHub** 视为同一变更周期的联动环节，保持三端步调一致；不得长期处于实机、线上服务端与 GitHub 仓库版本漂移的状态。
+2. **单端变更同样收口**：若某次修改仅影响单端（如仅改服务端、仅改文档/硬件资料或规则配置），也须在同一轮任务内完成脱敏核查并推送至 GitHub，同时在下方「当前基线」与 `CHANGELOG.md` 中如实注明各端状态。
+3. **标准执行顺序**：
+   1. **开发与测试**：完成代码/文档修改（设备端按规则递增 `VERSION`），跑通 `tests/` 回归测试并更新 `CHANGELOG.md`。
+   2. **生产服务器部署与验收**（服务端有变更时，部署前须经用户确认）：更新线上 `server.py` 并重启服务，核对 MD5 与 `/status`、`/diag`、`/` 健康状态；凭据仅留在服务端 `.env`。
+   3. **Air780EGG 实机烧录与验收**（设备端有变更时）：复制定版 `code/main.lua` 到 LuaTools 工作副本烧录（敏感配置隔离在设备本地 `config.lua`），验证重启日志版本及服务端上报正常，并在本地归档至 `releases/vX.Y.Z/`（不入 Git）。
+   4. **脱敏核查与基线对齐**：更新本文件「当前基线」与 `CHANGELOG.md` 发布状态，提交前强制核对：
+      - 检查 `git status` 与 `git diff --cached`，确认 `.gitignore` 排除的私密文件（`code/config.lua`、`.env`、`releases/`、`notes/`、`server-live/`、`pclogs/`、`pcconf/`、数据库与日志等）均未被追踪或误加；
+      - 扫描待提交变更与 commit message，严禁包含明文 Token、口令、真实公网 IP/私人域名、个人账号/邮箱、IMEI/ICCID/手机号、真实轨迹或常用坐标等敏感信息。
+   5. **及时推送至 GitHub**（推送前须经用户确认）：执行 `git commit` 与 `git push origin main`，确认工作区干净且 `origin/main` 与当前实机/线上基线一致。
+
 ## 当前基线
 
 - 实机运行版本：`1.3.0`，2026-12-27 01:45 烧录（归档于 [releases/v1.3.0/main.lua](releases/v1.3.0/main.lua)），与 `code/main.lua`、LuaTools 工作副本三者一致（设备内另含本地 `code/config.lua`）。
 - 生产服务器 `server.py`：2026-12-27 01:28 部署上线（MD5 `d94626089902ed6d86d46e09d8d186b5`，凭据已迁入服务端 `.env`），与 [code/server.py](code/server.py) 一致。
+- GitHub 远端同步：`origin/main` 与当前本地工作区保持同步（`1.3.0` 基线提交 `425b722`）。
 - 历史归档 `1.2.1`、`1.2.0`、`1.1.0`、`1.0.0` 均保留在 `releases/`，可回滚。
 
 ## 注意

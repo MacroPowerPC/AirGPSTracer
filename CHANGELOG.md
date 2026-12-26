@@ -11,6 +11,7 @@
 5. `code/main.lua` 是唯一开发源码；`C:\Tools\LuaTools\project\air780egg-gps-logger\main.lua` 只是 LuaTools 的工作副本。
    烧录前把已定版的 `code/main.lua` 复制到该工作副本，烧录后再把结果记录到本文件。
 6. 已发布版本的归档放在 `releases/vX.Y.Z/`，归档文件不再修改。
+7. **三端步调一致**：每次发布或有效开发变更完成验收后，须确保 **Air780EGG 实机烧录**、**生产服务器部署** 与 **脱敏核查后推送 GitHub** 保持同步（详见 `AGENTS.md`）。
 
 ## 版本记录
 
