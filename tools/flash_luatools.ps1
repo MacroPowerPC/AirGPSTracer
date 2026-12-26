@@ -96,17 +96,28 @@ foreach ($pt in $ports) {
 }
 
 Write-Host "=== 3. 检查 LuaTools 进程、项目名与按钮状态 ==="
-$proc = Get-Process -Name "Luatools_v3" -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-if (-not $proc) {
-    Fail "未找到运行中的 Luatools_v3 主窗口，请先打开 LuaTools。"
+$procs = @(Get-Process -Name "Luatools_v3" -ErrorAction SilentlyContinue)
+if ($procs.Count -eq 0) {
+    Fail "未找到运行中的 Luatools_v3 进程，请先打开 LuaTools。"
 }
-Write-Host "  窗口标题: $($proc.MainWindowTitle)"
-if ($proc.MainWindowTitle -notlike "*$ProjectName*") {
-    Fail "LuaTools 当前项目不是 $ProjectName，拒绝操作。"
+$pids = @($procs | ForEach-Object { $_.Id })
+$uiRoot = [System.Windows.Automation.AutomationElement]::RootElement
+$topWindows = $uiRoot.FindAll(
+    [System.Windows.Automation.TreeScope]::Children,
+    [System.Windows.Automation.Condition]::TrueCondition
+)
+$root = $null
+foreach ($w in $topWindows) {
+    if ($pids -contains $w.Current.ProcessId -and $w.Current.Name -like "*$ProjectName*") {
+        $root = $w
+        break
+    }
 }
-
-$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+if (-not $root) {
+    Fail "未找到当前项目为 $ProjectName 的 Luatools_v3 主窗口，拒绝操作。"
+}
+Write-Host "  窗口标题: $($root.Current.Name)"
+$hwnd = [IntPtr]$root.Current.NativeWindowHandle
 $all = $root.FindAll(
     [System.Windows.Automation.TreeScope]::Descendants,
     [System.Windows.Automation.Condition]::TrueCondition
@@ -138,7 +149,7 @@ $hwndClearKv  = [IntPtr]$chkClearKv.Current.NativeWindowHandle
 
 $fsChecked = [AirGpsWin32]::SendMessage($hwndClearFs, [AirGpsWin32]::BM_GETCHECK, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
 $kvChecked = [AirGpsWin32]::SendMessage($hwndClearKv, [AirGpsWin32]::BM_GETCHECK, [IntPtr]::Zero, [IntPtr]::Zero).ToInt32()
-$isIconic  = [AirGpsWin32]::IsIconic($proc.MainWindowHandle)
+$isIconic  = [AirGpsWin32]::IsIconic($hwnd)
 
 Write-Host "  仅下载脚本: Hwnd=$hwndDownload Enabled=$($btnDownload.Current.IsEnabled) Minimized=$isIconic"
 Write-Host "  清除fs 状态: $fsChecked (0=未勾选)"
@@ -164,7 +175,7 @@ $traceOffset = if ($latestTraceBefore) { $latestTraceBefore.Length } else { 0 }
 $traceNameBefore = if ($latestTraceBefore) { $latestTraceBefore.FullName } else { "" }
 
 if ($isIconic) {
-    [AirGpsWin32]::ShowWindow($proc.MainWindowHandle, [AirGpsWin32]::SW_RESTORE) | Out-Null
+    [AirGpsWin32]::ShowWindow($hwnd, [AirGpsWin32]::SW_RESTORE) | Out-Null
     Start-Sleep -Milliseconds 300
 }
 

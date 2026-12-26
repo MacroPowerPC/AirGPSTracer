@@ -20,10 +20,10 @@
 | `1.0.1` | 未发布、未烧录（内容并入 1.1.0） | 补丁（部署入口迁移，无新增功能） | `upload_url` / `status_url` 从 HTTP 改为 HTTPS 域名入口，并更新 `max_cache` 注释。该改动来自 12-09 的 `code/main.lua`，当时未烧录，后并入 1.1.0。 |
 | `1.1.0` | **历史基线**；2026-12-22 23:42 实机烧录（`仅下载脚本`，不清 fs/kv） | 次版本号：bug 修复 + 小功能增强 | 见下方「1.1.0 详细变更」。归档：[releases/v1.1.0/main.lua](releases/v1.1.0/main.lua) |
 | `1.2.0` | **已烧录（由 1.2.1 替代）**；2026-12-26 19:28 实机烧录 | 次版本号：小功能增强（设备自愈 + 诊断留痕） | 见下方「1.2.0 详细变更」。归档：[releases/v1.2.0/main.lua](releases/v1.2.0/main.lua) |
-| `1.2.1` | **实机运行中**；2026-12-26 19:38 实机烧录（`仅下载脚本`，不清 fs/kv） | 补丁号：修复 1.2.0 两处实机固件适配问题 | 见下方「1.2.1 详细变更」。归档：[releases/v1.2.1/main.lua](releases/v1.2.1/main.lua) |
-| `1.3.0` | **代码定版、待烧录**（2026-12-27） | 次版本号：敏感配置抽离与开源准备 | 见下方「1.3.0 详细变更」。 |
+| `1.2.1` | **已烧录（由 1.3.0 替代）**；2026-12-26 19:38 实机烧录（`仅下载脚本`，不清 fs/kv） | 补丁号：修复 1.2.0 两处实机固件适配问题 | 见下方「1.2.1 详细变更」。归档：[releases/v1.2.1/main.lua](releases/v1.2.1/main.lua) |
+| `1.3.0` | **实机运行中**；2026-12-27 01:45 实机烧录（`仅下载脚本`，不清 fs/kv） | 次版本号：敏感配置抽离与开源准备 | 见下方「1.3.0 详细变更」。归档：[releases/v1.3.0/main.lua](releases/v1.3.0/main.lua) |
 
-## 1.3.0 详细变更（2026-12-27，待烧录）
+## 1.3.0 详细变更与实机验收（2026-12-27，已发布）
 
 - **敏感配置分离（`code/main.lua` + `code/config.example.lua`）**：
   - 将 `upload_url`、`status_url`、`token` 等敏感信息从 `code/main.lua` 抽离；`CFG` 内仅保留安全占位符，开机通过 `pcall(require, "config")` 加载本地 `config.lua` 覆盖配置。
@@ -31,6 +31,9 @@
 - **开源工程规范与文档补全**：
   - 新增 `deploy/` 部署模板（`.env.example`、`gps-receiver.service.example`、`nginx-gps.conf.example`）；
   - 新增 `LICENSE`（MIT）、重写根目录 `README.md`，并补充 `docs/DESIGN.md`、`docs/DEPLOYMENT.md`、`docs/USAGE.md`。
+- **1.3.0 实机烧录与服务端部署验收（2026-12-27 01:45）**：
+  - 服务端更新 `code/server.py`（MD5 `d94626089902ed6d86d46e09d8d186b5`），轮换强随机 `GPS_TOKEN` 与网页口令并迁入 `.env`（`chmod 600`），`gps-receiver` 重启后 `/status`、`/diag`、`/` 均 `200`。
+  - 设备端通过 LuaTools 3.4.21「仅下载脚本」（未清 fs/kv）将 `main.lua` 与 `config.lua` 一并烧录；重启日志确认 `boot version 1.3.0 project gps_logger`、`boots=3`、`beat vbat 3.96 ver 1.3.0 mem 162 err 0`，服务端同步收到 `POST /status 200`。
 
 ## 1.2.1 详细变更与实机验收（2026-12-26，已发布）
 
@@ -114,5 +117,5 @@
 
 ## 当前待烧录说明
 
-- 实机当前运行版本仍为 **`1.2.1`**（归档于 `releases/v1.2.1/main.lua`）；`code/main.lua` 已更新至 **`1.3.0`**（待同步至 LuaTools 工作副本并连同 `code/config.lua` 一并下载烧录）。
+- 实机当前运行版本为 **`1.3.0`**（归档于 `releases/v1.3.0/main.lua`），与 `code/main.lua`、LuaTools 工作副本三者一致。
 - 后续每次修改设备端代码并准备下载前，务必再次按规则递增 `VERSION` 并更新本文件。

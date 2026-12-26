@@ -16,9 +16,9 @@
 
 ## 当前基线
 
-- 实机运行版本：`1.2.1`，2026-12-26 19:38 烧录（归档于 [releases/v1.2.1/main.lua](releases/v1.2.1/main.lua)），与 `code/main.lua`、LuaTools 工作副本三者一致。
-- 生产服务器 `server.py`：2026-12-26 19:37 部署上线（含 `device_diag.log`、`/diag` 与新版顶部状态栏），与 [code/server.py](code/server.py) 一致。
-- 历史归档 `1.2.0`、`1.1.0`、`1.0.0` 均保留在 `releases/`，可回滚。
+- 实机运行版本：`1.3.0`，2026-12-27 01:45 烧录（归档于 [releases/v1.3.0/main.lua](releases/v1.3.0/main.lua)），与 `code/main.lua`、LuaTools 工作副本三者一致（设备内另含本地 `code/config.lua`）。
+- 生产服务器 `server.py`：2026-12-27 01:28 部署上线（MD5 `d94626089902ed6d86d46e09d8d186b5`，凭据已迁入服务端 `.env`），与 [code/server.py](code/server.py) 一致。
+- 历史归档 `1.2.1`、`1.2.0`、`1.1.0`、`1.0.0` 均保留在 `releases/`，可回滚。
 
 ## 注意
 
