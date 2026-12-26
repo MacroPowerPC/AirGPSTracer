@@ -70,6 +70,16 @@ def main():
         rp = client.get(pg, headers={"Accept": "text/html"})
         assert rp.status_code == 200, (pg, rp.status_code)
 
+    # 实时地图页不应再堆积全量导出按钮，应包含极简状态胶囊；全量导出已统一迁移至数据管理页 /data
+    idx_html = client.get("/", headers={"Accept": "text/html"}).get_data(as_text=True)
+    for dl_href in ('href="/download.kml"', 'href="/download.gpx"', 'href="/download.csv"', 'href="/export"'):
+        assert dl_href not in idx_html, "实时地图页不应保留全量导出按钮: %s" % dl_href
+    assert 'id="stPill"' in idx_html and 'id="stPopover"' in idx_html, "实时地图页缺少状态胶囊或详情浮层"
+
+    data_html = client.get("/data", headers={"Accept": "text/html"}).get_data(as_text=True)
+    for dl_href in ('href="/download.kml"', 'href="/download.kml?pts=1"', 'href="/download.gpx"', 'href="/download.csv"', 'href="/export"'):
+        assert dl_href in data_html, "数据管理页缺少全量导出入口: %s" % dl_href
+
     sys_html = client.get("/system", headers={"Accept": "text/html"}).get_data(as_text=True)
     csrf = _extract_csrf(sys_html)
 

@@ -1,95 +1,184 @@
 {% extends "base.html" %}
-{% block title %}GPS 记录查看 - AirGPSTracer{% endblock %}
+{% block title %}实时地图 - AirGPSTracer{% endblock %}
 {% block head_extra %}
 <link rel="stylesheet" href="/static/leaflet.css" />
 <script src="/static/leaflet.js"></script>
 {% endblock %}
 {% block page_style %}
 <style>
-body{background:#fff}
-#map{height:52vh;width:100%}
-.bar{background:#2c3e50;color:#fff;padding:8px 14px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.bar button{padding:4px 10px;cursor:pointer;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;font-size:13px}
-.bar a.dl{padding:3px 9px;background:#fff;color:#2c3e50;border:1px solid #bdc3c7;border-radius:3px;text-decoration:none;font-size:12.5px}
-.bar a.dl:hover{background:#ecf0f1}
-#wrap{padding:10px}
-#wrap table{border-collapse:collapse;width:100%;font-size:13px}
-#wrap th,#wrap td{border:1px solid #ddd;padding:4px 8px}
-#wrap th{background:#f0f0f0;text-align:left}
-#wrap tr{cursor:pointer}
-#wrap tr.sel{background:#fff3cd}
-#ctrl{background:#34495e;color:#fff;padding:8px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-#ctrl label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
-#ctrl select,#ctrl input[type=range]{font-size:13px}
-#ctrl .grp{padding:3px 9px;border:1px solid #5d6d7e;border-radius:4px;background:#2c3e50}
-#tlab{font-family:monospace;font-size:12px;background:#2c3e50;padding:3px 9px;border-radius:4px;white-space:nowrap}
-#tspan{flex:1 1 260px;min-width:180px;position:relative;height:28px;display:flex;align-items:center;background:#2c3e50;border-radius:4px;padding:0 14px}
-#tspan .rail{position:absolute;left:8px;right:8px;top:50%;height:4px;margin-top:-2px;background:#5d6d7e;border-radius:2px;pointer-events:none}
-#tspan .fill{position:absolute;top:50%;height:4px;margin-top:-2px;background:#f39c12;border-radius:2px;pointer-events:none}
-#tspan input[type=range]{position:absolute;left:8px;right:8px;top:0;width:calc(100% - 16px);height:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.map-toolbar{
+  background:#fff;border-bottom:1px solid #e2e8f0;padding:8px 16px;
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+  box-shadow:0 1px 2px rgba(15,23,42,.04);position:relative;z-index:500;
+}
+.map-toolbar select{padding:4px 8px;font-size:13px;height:30px}
+.tb-tlab{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:12px;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;
+  padding:4px 9px;border-radius:5px;white-space:nowrap;
+}
+.tb-cnt{
+  font-size:12px;color:#475569;background:#f1f5f9;padding:4px 8px;
+  border-radius:5px;white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+#tspan{
+  flex:1 1 240px;min-width:160px;position:relative;height:30px;
+  display:flex;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;
+  border-radius:6px;padding:0 12px;
+}
+#tspan .rail{
+  position:absolute;left:10px;right:10px;top:50%;height:4px;margin-top:-2px;
+  background:#cbd5e1;border-radius:2px;pointer-events:none;
+}
+#tspan .fill{
+  position:absolute;top:50%;height:4px;margin-top:-2px;
+  background:#2563eb;border-radius:2px;pointer-events:none;
+}
+#tspan input[type=range]{
+  position:absolute;left:10px;right:10px;top:0;width:calc(100% - 20px);
+  height:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;
+}
 #tspan input[type=range]::-webkit-slider-runnable-track{height:100%;background:none;border:none}
 #tspan input[type=range]::-moz-range-track{height:100%;background:none;border:none}
-#tspan input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #f39c12;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+#tspan input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;pointer-events:auto;width:15px;height:15px;border-radius:50%;
+  background:#fff;border:2px solid #2563eb;cursor:grab;box-shadow:0 1px 3px rgba(15,23,42,.25);
+}
 #tspan input[type=range]::-webkit-slider-thumb:active{cursor:grabbing}
-#tspan input[type=range]::-moz-range-thumb{pointer-events:auto;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #f39c12;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+#tspan input[type=range]::-moz-range-thumb{
+  pointer-events:auto;width:13px;height:13px;border-radius:50%;
+  background:#fff;border:2px solid #2563eb;cursor:grab;box-shadow:0 1px 3px rgba(15,23,42,.25);
+}
 #tspan input[type=range]#tFrom{z-index:2}
 #tspan input[type=range]#tTo{z-index:3}
-#pager{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;flex-wrap:wrap}
-#pager button{padding:5px 12px;cursor:pointer}
-#pager button:disabled{opacity:.4;cursor:default}
-#pager .info{font-family:monospace;margin:0 6px}
+
+.tb-right{display:flex;align-items:center;gap:8px;margin-left:auto;position:relative}
+.st-pill{
+  display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;
+  border-radius:999px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;
+  font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap;transition:all .15s;
+}
+.st-pill:hover{background:#eff6ff;border-color:#93c5fd}
+.st-pill.warn{background:#fffbeb;border-color:#f59e0b;color:#92400e}
+.st-pill.danger{background:#fef2f2;border-color:#ef4444;color:#991b1b}
+.st-dot{width:8px;height:8px;border-radius:50%;background:#94a3b8;flex-shrink:0}
+.st-dot.ok{background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.2)}
+.st-dot.sleep{background:#64748b}
+.st-dot.warn{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22)}
+.st-dot.danger{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.24)}
+
+.st-popover{
+  display:none;position:absolute;right:0;top:38px;width:330px;max-width:calc(100vw - 24px);
+  background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:14px;
+  box-shadow:0 12px 28px rgba(15,23,42,.18);z-index:900;
+}
+.st-popover.open{display:block}
+.st-pop-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid #f1f5f9}
+.st-pop-head strong{font-size:13.5px;color:#0f172a}
+.st-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12.5px}
+.st-kv{background:#f8fafc;border:1px solid #f1f5f9;border-radius:6px;padding:6px 8px}
+.st-kv .k{font-size:11px;color:#64748b}
+.st-kv .v{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-weight:600;color:#0f172a;margin-top:2px;word-break:break-all}
+.st-pop-alert{margin-top:8px;padding:6px 8px;border-radius:6px;font-size:12px;display:none}
+.st-pop-alert.warn{display:block;background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+.st-pop-alert.danger{display:block;background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+.st-pop-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9}
+.st-pop-foot a{font-size:12.5px;text-decoration:none;color:var(--accent);font-weight:500}
+.st-pop-foot a:hover{text-decoration:underline}
+
+#map{height:62vh;width:100%}
+.rec-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px}
+.rec-head h2{margin:0;font-size:15.5px;display:flex;align-items:center;gap:8px}
+.rec-pager{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.rec-pager .info{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0 4px;color:#334155}
+#rows tr{cursor:pointer}
+#rows tr:hover{background:#f8fafc}
+#rows tr.sel{background:#fef3c7}
+@media(max-width:768px){
+  #map{height:50vh}
+  .tb-right{margin-left:0;width:100%;justify-content:space-between}
+}
 </style>
 {% endblock %}
 {% block content %}
-<div class="bar">
-  <button onclick="refreshAll()">刷新</button>
-  <span style="margin-left:6px">全量导出：</span>
-  <a class="dl" href="/download.kml" title="平滑曲线，只画一条线">KML 曲线</a>
-  <a class="dl" href="/download.kml?pts=1" title="曲线上额外标注每个上报点">KML 带点</a>
-  <a class="dl" href="/download.gpx">GPX</a>
-  <a class="dl" href="/download.csv">CSV</a>
-  <a class="dl" href="/export">NMEA 原始</a>
-  <a class="dl" href="/diag" target="_blank" id="diagLink" title="查看设备自愈重启与异常日志">诊断日志</a>
-  <span id="cnt" style="margin-left:6px"></span>
-  <span id="st" style="margin-left:8px;font-size:13px;opacity:.95"></span>
-</div>
-<div id="ctrl">
-  <span class="grp">轨迹时段
-    <select id="trRange" onchange="onRangeChange()">
-      <option value="0" selected>全部（最初 → 现在）</option>
-      <option value="1">近 1 小时</option>
-      <option value="6">近 6 小时</option>
-      <option value="24">近 24 小时</option>
-      <option value="72">近 3 天</option>
-      <option value="168">近 7 天</option>
-      <option value="custom">自定义</option>
-    </select>
-  </span>
+<div class="map-toolbar">
+  <select id="trRange" onchange="onRangeChange()" title="轨迹时段">
+    <option value="0" selected>全部时段</option>
+    <option value="1">近 1 小时</option>
+    <option value="6">近 6 小时</option>
+    <option value="24">近 24 小时</option>
+    <option value="72">近 3 天</option>
+    <option value="168">近 7 天</option>
+    <option value="custom">自定义范围</option>
+  </select>
   <span id="tspan">
     <span class="rail"></span>
     <span class="fill" id="tFill"></span>
     <input type="range" id="tFrom" min="0" max="1000" value="0" oninput="onSlider('from')">
     <input type="range" id="tTo" min="0" max="1000" value="1000" oninput="onSlider('to')">
   </span>
-  <span id="tlab">--</span>
-  <span class="grp">轨迹点数 <span id="trCnt">0</span></span>
+  <span class="tb-tlab" id="tlab">--</span>
+  <span class="tb-cnt">轨迹 <span id="trCnt">0</span> 点</span>
+
+  <div class="tb-right">
+    <button type="button" class="st-pill" id="stPill" onclick="toggleStatusPop(event)" title="点击查看设备状态详情">
+      <span class="st-dot" id="stDot"></span>
+      <span id="stBrief">状态加载中…</span>
+    </button>
+    <button type="button" class="btn btn-sm" onclick="refreshAll()">刷新</button>
+
+    <div class="st-popover" id="stPopover" onclick="event.stopPropagation()">
+      <div class="st-pop-head">
+        <strong>设备实时状态</strong>
+        <span class="muted" id="stPopAgo">-</span>
+      </div>
+      <div class="st-grid">
+        <div class="st-kv"><div class="k">运行模式</div><div class="v" id="spMode">-</div></div>
+        <div class="st-kv"><div class="k">GNSS 定位</div><div class="v" id="spFix">-</div></div>
+        <div class="st-kv"><div class="k">VBAT 电压</div><div class="v" id="spBat">-</div></div>
+        <div class="st-kv"><div class="k">Lua 内存</div><div class="v" id="spMem">-</div></div>
+        <div class="st-kv"><div class="k">缓存 / 丢弃</div><div class="v" id="spCache">-</div></div>
+        <div class="st-kv"><div class="k">固件版本</div><div class="v" id="spVer">-</div></div>
+        <div class="st-kv" style="grid-column:span 2"><div class="k">重启 / 自愈信息</div><div class="v" id="spRst">-</div></div>
+      </div>
+      <div class="st-pop-alert" id="stPopAlert"></div>
+      <div class="st-pop-foot">
+        <a href="/system">心跳趋势与分析 →</a>
+        <a href="/diag" id="diagLink" target="_blank">诊断日志</a>
+      </div>
+    </div>
+  </div>
 </div>
+
 <div id="map"></div>
-<div id="pager">
-  <button id="btnFirst" onclick="gotoPage(1)">« 首页</button>
-  <button id="btnPrev" onclick="gotoPage(page-1)">‹ 上一页</button>
-  <span class="info" id="pgInfo">-</span>
-  <button id="btnNext" onclick="gotoPage(page+1)">下一页 ›</button>
-  <button id="btnLast" onclick="gotoPage(totalPages())">末页 »</button>
-  <label style="margin-left:14px">每页
-    <select id="pageSize" onchange="onPageSizeChange()">
-      <option value="20" selected>20</option>
-      <option value="50">50</option>
-      <option value="100">100</option>
-    </select> 条
-  </label>
+
+<div class="page-wrap">
+  <div class="card">
+    <div class="rec-head">
+      <h2>主表轨迹记录 <span class="muted" id="cnt" style="font-weight:400">共 0 条</span></h2>
+      <div class="rec-pager">
+        <button class="btn btn-sm" id="btnFirst" onclick="gotoPage(1)">« 首页</button>
+        <button class="btn btn-sm" id="btnPrev" onclick="gotoPage(page-1)">‹ 上一页</button>
+        <span class="info" id="pgInfo">-</span>
+        <button class="btn btn-sm" id="btnNext" onclick="gotoPage(page+1)">下一页 ›</button>
+        <button class="btn btn-sm" id="btnLast" onclick="gotoPage(totalPages())">末页 »</button>
+        <label style="margin-left:6px" class="muted">每页
+          <select id="pageSize" onchange="onPageSizeChange()" style="padding:2px 6px;font-size:12.5px">
+            <option value="20" selected>20</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select> 条
+        </label>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead><tr><th>#</th><th>记录时间</th><th>北京时间</th><th>纬度</th><th>经度</th><th>海拔m</th><th>速度kn</th><th>卫星</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
-<div id="wrap"><table><thead><tr><th>#</th><th>记录时间</th><th>北京时间</th><th>纬度</th><th>经度</th><th>海拔m</th><th>速度kn</th><th>卫星</th></tr></thead><tbody id="rows"></tbody></table></div>
 {% endblock %}
 {% block page_script %}
 <script>
@@ -98,6 +187,7 @@ L.Icon.Default.imagePath = '/static/images/';
 L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {subdomains:['1','2','3','4'], maxZoom:18}).addTo(map);
 var line = L.polyline([], {color:'#e74c3c', weight:3}).addTo(map);
 var lastMarker = null;
+
 var PAGE_SIZE = 20;
 var page = 1;
 var total = 0;
@@ -111,6 +201,15 @@ var tReady = false;
 
 function totalPages(){ return Math.max(1, Math.ceil(total / PAGE_SIZE)); }
 function fmtLocal(unix){ return unix ? fmtBj(unix) : '--'; }
+
+function toggleStatusPop(ev){
+  if(ev) ev.stopPropagation();
+  document.getElementById('stPopover').classList.toggle('open');
+}
+document.addEventListener('click', function(){
+  var pop = document.getElementById('stPopover');
+  if(pop) pop.classList.remove('open');
+});
 
 function selectByIndex(i){
   var x = recsCache[i];
@@ -171,10 +270,10 @@ function updateTlab(){
   var i0 = slider2idx(f), i1 = slider2idx(t);
   var u0 = idx2unix(i0), u1 = idx2unix(i1);
   document.getElementById('tlab').textContent =
-    (u0 == null ? '暂无定位' : fmtLocal(u0) + '  →  ' + fmtLocal(u1));
+    (u0 == null ? '暂无定位' : fmtLocal(u0).slice(5, 16) + ' → ' + fmtLocal(u1).slice(5, 16));
   var fill = document.getElementById('tFill');
-  fill.style.left  = 'calc(8px + (100% - 16px) * ' + (f / 1000) + ')';
-  fill.style.width = 'calc((100% - 16px) * ' + ((t - f) / 1000) + ')';
+  fill.style.left  = 'calc(10px + (100% - 20px) * ' + (f / 1000) + ')';
+  fill.style.width = 'calc((100% - 20px) * ' + ((t - f) / 1000) + ')';
 }
 function onRangeChange(){
   var v = document.getElementById('trRange').value;
@@ -219,7 +318,7 @@ function loadTrack(){
       }
       line.setLatLngs(lls);
       if(lls.length){ map.fitBounds(line.getBounds()); }
-      else { document.getElementById('trCnt').textContent = '0（该时段无定位点）'; }
+      else { document.getElementById('trCnt').textContent = '0'; }
       updateTlab();
     })
     .catch(function(){});
@@ -250,7 +349,8 @@ function refreshAll(){
     if(!tReady){ setSliders(0, 1000); tReady = true; }
     onRangeChange();
     loadRecords();
-  }).catch(function(){ loadRecords(); });
+    loadStatus();
+  }).catch(function(){ loadRecords(); loadStatus(); });
 }
 function loadRecords(){
   fetch('/records?page=' + page + '&size=' + PAGE_SIZE)
@@ -266,14 +366,14 @@ function loadRecords(){
         var x = recsCache[i];
         var tr = document.createElement('tr');
         tr.setAttribute('data-idx', i);
-        tr.innerHTML = '<td>'+x.id+'</td>'
-          +'<td>'+escHtml(x.ts||'')+'</td>'
-          +'<td>'+fmtBj(x.unix)+'</td>'
+        tr.innerHTML = '<td class="num">'+x.id+'</td>'
+          +'<td class="num">'+escHtml(x.ts||'')+'</td>'
+          +'<td class="num">'+fmtBj(x.unix)+'</td>'
           +'<td class="num">'+(x.lat!=null?x.lat.toFixed(6):'')+'</td>'
           +'<td class="num">'+(x.lon!=null?x.lon.toFixed(6):'')+'</td>'
           +'<td class="num">'+(x.alt!=null?x.alt.toFixed(1):'')+'</td>'
           +'<td class="num">'+(x.speed!=null?x.speed.toFixed(1):'')+'</td>'
-          +'<td>'+(x.sats||'')+'</td>';
+          +'<td class="num">'+(x.sats||'')+'</td>';
         tr.onclick = function(){ selectByIndex(parseInt(this.getAttribute('data-idx'))); };
         tbody.appendChild(tr);
       }
@@ -289,50 +389,69 @@ function loadRecords(){
 }
 function loadStatus(){
   fetch('/status').then(function(r){ return r.json(); }).then(function(s){
-    var el = document.getElementById('st');
-    if(!s || (!s.unix && !s.recv_at)){ el.textContent = '暂无状态上报'; return; }
-    var refUnix = s.unix || Math.floor(Date.parse(s.recv_at)/1000);
-    var ago = Math.max(0, Math.round(Date.now()/1000 - refUnix));
-    var t = ago < 60 ? ago + '秒前' : (ago < 3600 ? Math.round(ago/60) + '分钟前' : Math.round(ago/3600) + '小时前');
-    var parts = [
-      '最后上报' + t,
-      '定位' + (s.fix ? '已定位' : '未定位'),
-      'GNSS' + (s.gnss_on ? '开' : '关'),
-      '缓存' + (s.cache != null ? s.cache : '-') + '条'
-    ];
-    if(s.bat != null){ parts.push('电压' + Number(s.bat).toFixed(2) + 'V'); }
-    if(s.mem != null && s.mem >= 0){
-      parts.push('内存' + s.mem + 'KB' + (s.free_mem != null ? '(余' + s.free_mem + 'KB)' : ''));
-    }
-    if(s.drop != null && s.drop > 0){ parts.push('丢弃' + s.drop + '条'); }
-    if(s.ver){ parts.push('v' + s.ver); }
-    if(s.rst){
-      var rtxt = '重启:' + s.rst;
-      if(s.heal != null && s.heal > 0){ rtxt += '(自愈' + s.heal + '次)'; }
-      parts.push(rtxt);
-    }else if(s.heal != null && s.heal > 0){
-      parts.push('自愈' + s.heal + '次');
-    }
-    el.textContent = parts.join(' · ');
-    var warn = (s.drop > 0) || (s.err) || (s.rst && String(s.rst).indexOf('heal:') === 0);
-    el.style.color = warn ? '#f1c40f' : '#fff';
+    var pill = document.getElementById('stPill');
+    var dot = document.getElementById('stDot');
+    var brief = document.getElementById('stBrief');
+    var popAlert = document.getElementById('stPopAlert');
     var dl = document.getElementById('diagLink');
-    if(dl){
-      if(s.err){
-        dl.style.background='#e74c3c'; dl.style.color='#fff'; dl.style.borderColor='#c0392b';
-        dl.textContent='诊断日志(有异常)';
-      }else if(s.rst && String(s.rst).indexOf('heal:') === 0){
-        dl.style.background='#f39c12'; dl.style.color='#fff'; dl.style.borderColor='#d35400';
-        dl.textContent='诊断日志(近期自愈)';
-      }else{
-        dl.style.background=''; dl.style.color=''; dl.style.borderColor='';
-        dl.textContent='诊断日志';
-      }
+    pill.className = 'st-pill';
+    dot.className = 'st-dot';
+    popAlert.className = 'st-pop-alert';
+    popAlert.textContent = '';
+
+    if(!s || (!s.unix && !s.recv_at)){
+      brief.textContent = '暂无心跳';
+      document.getElementById('stPopAgo').textContent = '无数据';
+      return;
     }
+
+    var refUnix = s.unix || Math.floor(Date.parse(s.recv_at) / 1000);
+    var ago = Math.max(0, Math.round(Date.now() / 1000 - refUnix));
+    var agoTxt = ago < 60 ? ago + '秒前' : (ago < 3600 ? Math.round(ago / 60) + '分钟前' : (ago / 3600).toFixed(1) + '小时前');
+    var hasErr = Boolean(s.err);
+    var isHeal = Boolean(s.rst && String(s.rst).indexOf('heal:') === 0);
+    var hasDrop = Boolean(s.drop && s.drop > 0);
+    var modeTxt = s.gnss_on ? '行驶中' : '停车休眠';
+    var batTxt = s.bat != null ? Number(s.bat).toFixed(2) + 'V' : '';
+
+    if(hasErr){
+      pill.classList.add('danger'); dot.classList.add('danger');
+      brief.textContent = '设备异常' + (batTxt ? ' · ' + batTxt : '');
+      popAlert.classList.add('danger');
+      popAlert.textContent = '检测到 errDump 异常日志，请点击下方「诊断日志」查看详情。';
+      if(dl) dl.textContent = '诊断日志(有异常)';
+    }else if(isHeal || hasDrop){
+      pill.classList.add('warn'); dot.classList.add('warn');
+      brief.textContent = (isHeal ? '近期自愈' : '缓存有丢弃') + (batTxt ? ' · ' + batTxt : '');
+      popAlert.classList.add('warn');
+      popAlert.textContent = isHeal ? ('设备近期发生自愈重启：' + s.rst) : ('设备端存在缓存丢弃：' + s.drop + ' 条');
+      if(dl) dl.textContent = isHeal ? '诊断日志(近期自愈)' : '诊断日志';
+    }else if(s.gnss_on){
+      dot.classList.add(ago > 1800 ? 'warn' : 'ok');
+      brief.textContent = modeTxt + (batTxt ? ' · ' + batTxt : '');
+      if(dl) dl.textContent = '诊断日志';
+    }else{
+      dot.classList.add(ago > 18000 ? 'warn' : 'sleep');
+      brief.textContent = modeTxt + (batTxt ? ' · ' + batTxt : '');
+      if(dl) dl.textContent = '诊断日志';
+    }
+
+    document.getElementById('stPopAgo').textContent = '更新于 ' + agoTxt;
+    document.getElementById('spMode').textContent = s.gnss_on ? '行驶 (GNSS开)' : '停车休眠 (GNSS关)';
+    document.getElementById('spFix').textContent = s.fix ? '已定位' : '未定位';
+    document.getElementById('spBat').textContent = batTxt || '-';
+    document.getElementById('spMem').textContent = (s.mem != null && s.mem >= 0)
+      ? (s.mem + 'KB' + (s.free_mem != null ? ' (余' + s.free_mem + 'KB)' : '')) : '-';
+    document.getElementById('spCache').textContent = (s.cache != null ? s.cache : '-') + ' / ' + (s.drop != null ? s.drop : '0');
+    document.getElementById('spVer').textContent = s.ver ? ('v' + s.ver) : '-';
+    var rstParts = [];
+    if(s.rst) rstParts.push(s.rst);
+    if(s.boots != null) rstParts.push('启动' + s.boots + '次');
+    if(s.heal != null && s.heal > 0) rstParts.push('自愈' + s.heal + '次');
+    document.getElementById('spRst').textContent = rstParts.length ? rstParts.join(' · ') : '-';
   }).catch(function(){});
 }
 refreshAll();
-loadStatus();
 setInterval(function(){ loadRecords(); loadStatus(); }, 30000);
 </script>
 {% endblock %}
