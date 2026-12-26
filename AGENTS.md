@@ -29,9 +29,9 @@
 
 ## 当前基线
 
-- 实机运行版本：`1.3.0`，2026-12-27 01:45 烧录（归档于 [releases/v1.3.0/main.lua](releases/v1.3.0/main.lua)），与 `code/main.lua`、LuaTools 工作副本三者一致（设备内另含本地 `code/config.lua`）。
-- 生产服务器 `server.py`：2026-12-27 01:28 部署上线（MD5 `d94626089902ed6d86d46e09d8d186b5`，凭据已迁入服务端 `.env`），与 [code/server.py](code/server.py) 一致。
-- GitHub 远端同步：`origin/main` 与当前本地工作区保持同步（`1.3.0` 基线提交 `425b722`）。
+- 实机运行版本：`1.3.0`，2026-12-27 01:45 烧录（归档于 [releases/v1.3.0/main.lua](releases/v1.3.0/main.lua)），与 `code/main.lua`、LuaTools 工作副本三者一致（设备内另含本地 `code/config.lua`）；本次服务端优化未改设备端固件。
+- 生产服务器服务端：2026-12-27 02:56 部署上线并验收通过（`server.py` MD5 `cba4dcf0577fca689f2a1d0bef362ef9`、`server_db.py` MD5 `37ac2c909bcb46877ae23be86614b599`、`server_track.py` MD5 `32e04c5d6a3e4c072213c23de6db0ea5`、`db.py` MD5 `fd6f083d6fdb4ad8714652f941a6c747`，含 `templates/`，凭据继续保留在服务端 `.env`；上线前已热备 `server.py.bak.20261227_025514` 与 `gps.db.bak.20261227_025514`）。
+- GitHub 远端同步：`origin/main` 与当前线上服务端及本地工作区保持同步（本次服务端升级已脱敏推送）。
 - 历史归档 `1.2.1`、`1.2.0`、`1.1.0`、`1.0.0` 均保留在 `releases/`，可回滚。
 
 ## 注意

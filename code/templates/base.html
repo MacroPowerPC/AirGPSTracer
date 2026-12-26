@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}AirGPSTracer 控制台{% endblock %}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+{% block head_extra %}{% endblock %}
+<style>
+:root{
+  --nav-bg:#1e293b;
+  --nav-sub:#334155;
+  --accent:#2563eb;
+  --accent-hover:#1d4ed8;
+  --danger:#dc2626;
+  --danger-hover:#b91c1c;
+  --warn:#d97706;
+  --ok:#16a34a;
+  --bg:#f1f5f9;
+  --card:#ffffff;
+  --border:#cbd5e1;
+  --text:#0f172a;
+  --muted:#64748b;
+}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
+.topnav{background:var(--nav-bg);color:#fff;padding:0 16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-height:48px}
+.topnav .brand{font-weight:600;font-size:15px;letter-spacing:.2px;display:flex;align-items:center;gap:8px;color:#fff;text-decoration:none;padding:10px 0}
+.topnav .nav-links{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.topnav .nav-links a{color:#cbd5e1;text-decoration:none;padding:6px 12px;border-radius:5px;font-size:13.5px;transition:background .15s,color .15s}
+.topnav .nav-links a:hover{background:rgba(255,255,255,.1);color:#fff}
+.topnav .nav-links a.active{background:var(--accent);color:#fff;font-weight:500}
+.topnav .nav-right{display:flex;align-items:center;gap:10px;font-size:13px;color:#cbd5e1;padding:6px 0}
+.topnav .logout-btn{background:transparent;color:#e2e8f0;border:1px solid #475569;border-radius:4px;padding:3px 10px;cursor:pointer;font-size:12.5px}
+.topnav .logout-btn:hover{background:#334155;color:#fff}
+.page-wrap{max-width:1360px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin-bottom:16px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.card h2{margin:0 0 12px;font-size:16px;color:var(--text);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.card h3{margin:0 0 10px;font-size:14.5px;color:#1e293b}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:6px 12px;border-radius:5px;border:1px solid var(--border);background:#fff;color:var(--text);cursor:pointer;font-size:13px;text-decoration:none;line-height:1.3}
+.btn:hover{background:#f8fafc}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn-danger:hover{background:var(--danger-hover)}
+.btn-warn{background:var(--warn);border-color:var(--warn);color:#fff}
+.btn-sm{padding:3px 8px;font-size:12px}
+input[type=text],input[type=number],input[type=password],input[type=datetime-local],select,textarea{
+  border:1px solid var(--border);border-radius:5px;padding:6px 9px;font-size:13.5px;font-family:inherit;background:#fff;color:var(--text)
+}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,.15)}
+table.tbl{border-collapse:collapse;width:100%;font-size:13px;background:#fff}
+table.tbl th,table.tbl td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;vertical-align:middle}
+table.tbl th{background:#f8fafc;color:#334155;font-weight:600;white-space:nowrap}
+.num{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}
+.muted{color:var(--muted);font-size:12.5px}
+.badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:12px;font-weight:500;color:#fff;white-space:nowrap}
+.badge-ok{background:var(--ok)}.badge-warn{background:var(--warn)}.badge-danger{background:var(--danger)}.badge-info{background:#0284c7}.badge-muted{background:#64748b}
+.alert{padding:10px 12px;border-radius:6px;font-size:13px;margin:10px 0;border:1px solid transparent}
+.alert-info{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+.alert-ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.alert-warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
+.alert-danger{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px}
+.stat-box .k{font-size:12px;color:var(--muted)}
+.stat-box .v{font-size:18px;font-weight:600;margin-top:2px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.stat-box .sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+@media(max-width:960px){.grid-2{grid-template-columns:1fr}.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.grid-4{grid-template-columns:1fr}}
+</style>
+{% block page_style %}{% endblock %}
+</head>
+<body>
+<nav class="topnav">
+  <a class="brand" href="/">AirGPSTracer</a>
+  <div class="nav-links">
+    <a href="/" class="{{ 'active' if active_nav == 'map' else '' }}">实时地图</a>
+    <a href="/trips" class="{{ 'active' if active_nav == 'trips' else '' }}">出行归档</a>
+    <a href="/data" class="{{ 'active' if active_nav == 'data' else '' }}">数据管理</a>
+    <a href="/system" class="{{ 'active' if active_nav == 'system' else '' }}">系统管理</a>
+  </div>
+  <div class="nav-right">
+    <span>用户：{{ current_user or 'admin' }}</span>
+    {% if auth_is_session %}
+    <form method="post" action="/logout" style="margin:0">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="logout-btn">退出</button>
+    </form>
+    {% endif %}
+  </div>
+</nav>
+{% block content %}{% endblock %}
+<script>
+window.CSRF_TOKEN = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+function escHtml(s){
+  if(s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function fmtBj(unix){
+  if(!unix) return '-';
+  var d = new Date((Number(unix) + 28800) * 1000);
+  function p(n){ return (n < 10 ? '0' : '') + n; }
+  return d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate())+' '
+        +p(d.getUTCHours())+':'+p(d.getUTCMinutes())+':'+p(d.getUTCSeconds());
+}
+function fmtIsoBj(iso){
+  if(!iso) return '-';
+  var ms = Date.parse(iso);
+  if(isNaN(ms)) return String(iso);
+  return fmtBj(Math.floor(ms / 1000));
+}
+function fmtDur(sec){
+  sec = Math.max(0, Math.round(Number(sec || 0)));
+  var d = Math.floor(sec / 86400);
+  var h = Math.floor((sec % 86400) / 3600);
+  var m = Math.floor((sec % 3600) / 60);
+  var s = sec % 60;
+  var out = [];
+  if(d) out.push(d + '天');
+  if(h) out.push(h + '小时');
+  if(m) out.push(m + '分');
+  if(!out.length || (d === 0 && h === 0)) out.push(s + '秒');
+  return out.join('');
+}
+function fmtBytes(b){
+  if(b == null) return '-';
+  b = Number(b);
+  if(b < 1024) return b + ' B';
+  if(b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+  if(b < 1024*1024*1024) return (b/1024/1024).toFixed(2) + ' MB';
+  return (b/1024/1024/1024).toFixed(2) + ' GB';
+}
+function wgs2gcj(lat, lon){
+  var a=6378245.0, ee=0.00669342162296594323;
+  if(lon<72.004||lon>137.8347||lat<0.8293||lat>55.8271) return [lat,lon];
+  var x=lon-105.0, y=lat-35.0;
+  var dLat=-100.0+2.0*x+3.0*y+0.2*y*y+0.1*x*y+0.2*Math.sqrt(Math.abs(x));
+  dLat+=(20.0*Math.sin(6.0*x*Math.PI)+20.0*Math.sin(2.0*x*Math.PI))*2.0/3.0;
+  dLat+=(20.0*Math.sin(y*Math.PI)+40.0*Math.sin(y/3.0*Math.PI))*2.0/3.0;
+  dLat+=(160.0*Math.sin(y/12.0*Math.PI)+320.0*Math.sin(y*Math.PI/30.0))*2.0/3.0;
+  var dLon=300.0+x+2.0*y+0.1*x*x+0.1*x*y+0.1*Math.sqrt(Math.abs(x));
+  dLon+=(20.0*Math.sin(6.0*x*Math.PI)+20.0*Math.sin(2.0*x*Math.PI))*2.0/3.0;
+  dLon+=(20.0*Math.sin(x*Math.PI)+40.0*Math.sin(x/3.0*Math.PI))*2.0/3.0;
+  dLon+=(150.0*Math.sin(x/12.0*Math.PI)+300.0*Math.sin(x/30.0*Math.PI))*2.0/3.0;
+  var radLat=lat/180.0*Math.PI, magic=Math.sin(radLat);
+  magic=1-ee*magic*magic;
+  var sqrtMagic=Math.sqrt(magic);
+  dLat=(dLat*180.0)/((a*(1-ee))/(magic*sqrtMagic)*Math.PI);
+  dLon=(dLon*180.0)/(a/sqrtMagic*Math.cos(radLat)*Math.PI);
+  return [lat+dLat, lon+dLon];
+}
+function apiFetch(url, opts){
+  opts = opts || {};
+  var headers = Object.assign({'Accept': 'application/json', 'X-Requested-With': 'fetch'}, opts.headers || {});
+  if(opts.body && !(opts.body instanceof FormData)){
+    headers['Content-Type'] = 'application/json';
+  }
+  if(opts.method && opts.method.toUpperCase() !== 'GET' && window.CSRF_TOKEN){
+    headers['X-CSRF-Token'] = window.CSRF_TOKEN;
+  }
+  return fetch(url, Object.assign({}, opts, {headers: headers})).then(function(r){
+    if(r.status === 401){
+      window.location.href = '/login?next=' + encodeURIComponent(window.location.pathname + window.location.search);
+      throw new Error('需要重新登录');
+    }
+    return r.json().then(function(j){
+      if(!r.ok || (j && j.code && j.code !== 0)){
+        throw new Error((j && j.msg) ? j.msg : ('请求失败 (' + r.status + ')'));
+      }
+      return j;
+    });
+  });
+}
+</script>
+{% block page_script %}{% endblock %}
+</body>
+</html>

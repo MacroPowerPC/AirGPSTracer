@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}{{ trip.name }} - 出行轨迹详情{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="/static/leaflet.css" />
+<script src="/static/leaflet.js"></script>
+{% endblock %}
+{% block page_style %}
+<style>
+#tripMap{height:54vh;width:100%;border-radius:6px;border:1px solid #cbd5e1}
+.top-row{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.top-row h2{margin:0;font-size:18px}
+.dl-group{display:flex;flex-wrap:wrap;gap:6px}
+.pager{display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px;flex-wrap:wrap}
+tbody tr{cursor:pointer}
+tbody tr.sel{background:#fef3c7}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="card">
+    <div class="top-row">
+      <div>
+        <h2>#{{ trip.id }} {{ trip.name }}</h2>
+        <div class="muted" style="margin-top:4px">
+          原编号范围：<span class="num">{{ trip.source_start_id }} ~ {{ trip.source_end_id }}</span>
+          {% if trip.notes %} · 备注：{{ trip.notes }}{% endif %}
+        </div>
+      </div>
+      <div class="dl-group">
+        <a class="btn" href="/trips">← 返回归档列表</a>
+        <a class="btn btn-primary" href="/trips/{{ trip.id }}/download.kml">下载 KML 曲线</a>
+        <a class="btn" href="/trips/{{ trip.id }}/download.kml?pts=1">KML 带点</a>
+        <a class="btn" href="/trips/{{ trip.id }}/download.gpx">GPX</a>
+        <a class="btn" href="/trips/{{ trip.id }}/download.csv">CSV</a>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:14px">
+      <div class="stat-box">
+        <div class="k">累计估算里程</div>
+        <div class="v">{{ "%.2f"|format((trip.distance_m or 0) / 1000.0) }} km</div>
+        <div class="sub">自动收拢原地漂移</div>
+      </div>
+      <div class="stat-box">
+        <div class="k">持续时长</div>
+        <div class="v" id="durTxt">-</div>
+        <div class="sub">{{ trip.start_ts }} → {{ trip.end_ts }}</div>
+      </div>
+      <div class="stat-box">
+        <div class="k">记录点数（有效定位）</div>
+        <div class="v">{{ trip.point_count }}（{{ trip.fix_count }}）</div>
+        <div class="sub">设备：{{ trip.device or '-' }}</div>
+      </div>
+      <div class="stat-box">
+        <div class="k">最高速度</div>
+        <div class="v">{{ ("%.1f km/h"|format(trip.max_speed_kn * 1.852)) if trip.max_speed_kn is not none else "-" }}</div>
+        <div class="sub">{{ ("%.1f kn"|format(trip.max_speed_kn)) if trip.max_speed_kn is not none else "无速度数据" }}</div>
+      </div>
+    </div>
+
+    <div id="tripMap"></div>
+  </div>
+
+  <div class="card">
+    <h2><span>出行轨迹点明细</span><span class="muted" id="ptSummary"></span></h2>
+    <div class="pager">
+      <button class="btn btn-sm" id="pFirst" onclick="gotoPage(1)">« 首页</button>
+      <button class="btn btn-sm" id="pPrev" onclick="gotoPage(curPage-1)">‹ 上一页</button>
+      <span class="num" id="pInfo">-</span>
+      <button class="btn btn-sm" id="pNext" onclick="gotoPage(curPage+1)">下一页 ›</button>
+      <button class="btn btn-sm" id="pLast" onclick="gotoPage(totalPages())">末页 »</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead><tr><th>原编号</th><th>记录时间</th><th>北京时间</th><th>纬度</th><th>经度</th><th>海拔 m</th><th>速度 kn</th><th>卫星</th></tr></thead>
+        <tbody id="ptRows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block page_script %}
+<script>
+var TRIP_ID = {{ trip.id }};
+document.getElementById('durTxt').textContent = fmtDur({{ trip.duration_s or 0 }});
+
+var map = L.map('tripMap').setView([31.2304, 121.4737], 12);
+L.Icon.Default.imagePath = '/static/images/';
+L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {subdomains:['1','2','3','4'], maxZoom:18}).addTo(map);
+var trackLine = L.polyline([], {color:'#2563eb', weight:4}).addTo(map);
+var selMarker = null;
+
+var allPts = [];
+var PAGE_SIZE = 30;
+var curPage = 1;
+
+function totalPages(){ return Math.max(1, Math.ceil(allPts.length / PAGE_SIZE)); }
+
+function focusPoint(p, rowEl){
+  document.querySelectorAll('#ptRows tr').forEach(function(tr){ tr.classList.remove('sel'); });
+  if(rowEl) rowEl.classList.add('sel');
+  if(p.lat != null && p.lon != null){
+    var g = wgs2gcj(p.lat, p.lon);
+    if(selMarker) map.removeLayer(selMarker);
+    selMarker = L.marker([g[0], g[1]]).addTo(map)
+      .bindPopup('#' + p.id + '<br>' + fmtBj(p.unix) + '<br>速度: ' + (p.speed != null ? (p.speed * 1.852).toFixed(1) + ' km/h' : '-'))
+      .openPopup();
+    map.panTo([g[0], g[1]]);
+  }
+}
+
+function renderPage(){
+  var tp = totalPages();
+  if(curPage < 1) curPage = 1;
+  if(curPage > tp) curPage = tp;
+  var start = (curPage - 1) * PAGE_SIZE;
+  var slice = allPts.slice(start, start + PAGE_SIZE);
+  var tb = document.getElementById('ptRows');
+  tb.innerHTML = '';
+  slice.forEach(function(p){
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td class="num">' + p.id + '</td>'
+      + '<td>' + escHtml(p.ts || '') + '</td>'
+      + '<td class="num">' + fmtBj(p.unix) + '</td>'
+      + '<td class="num">' + (p.lat != null ? Number(p.lat).toFixed(6) : '') + '</td>'
+      + '<td class="num">' + (p.lon != null ? Number(p.lon).toFixed(6) : '') + '</td>'
+      + '<td class="num">' + (p.alt != null ? Number(p.alt).toFixed(1) : '') + '</td>'
+      + '<td class="num">' + (p.speed != null ? Number(p.speed).toFixed(1) : '') + '</td>'
+      + '<td class="num">' + (p.sats != null ? p.sats : '') + '</td>';
+    tr.onclick = function(){ focusPoint(p, tr); };
+    tb.appendChild(tr);
+  });
+  document.getElementById('pInfo').textContent = '第 ' + curPage + ' / ' + tp + ' 页';
+  document.getElementById('pFirst').disabled = curPage <= 1;
+  document.getElementById('pPrev').disabled = curPage <= 1;
+  document.getElementById('pNext').disabled = curPage >= tp;
+  document.getElementById('pLast').disabled = curPage >= tp;
+}
+
+function gotoPage(p){ curPage = p; renderPage(); }
+
+apiFetch('/api/trips/' + TRIP_ID).then(function(d){
+  allPts = d.points || [];
+  document.getElementById('ptSummary').textContent = '共 ' + allPts.length + ' 条轨迹点（按时间正序）';
+  var lls = [];
+  allPts.forEach(function(p){
+    if(p.lat != null && p.lon != null){
+      var g = wgs2gcj(p.lat, p.lon);
+      lls.push([g[0], g[1]]);
+    }
+  });
+  trackLine.setLatLngs(lls);
+  if(lls.length){
+    L.circleMarker(lls[0], {radius:7, color:'#15803d', fillColor:'#22c55e', fillOpacity:1}).addTo(map).bindTooltip('起点');
+    L.circleMarker(lls[lls.length - 1], {radius:7, color:'#b91c1c', fillColor:'#ef4444', fillOpacity:1}).addTo(map).bindTooltip('终点');
+    map.fitBounds(trackLine.getBounds(), {padding:[24, 24]});
+  }
+  renderPage();
+}).catch(function(e){
+  document.getElementById('ptSummary').textContent = '加载失败：' + e.message;
+});
+</script>
+{% endblock %}

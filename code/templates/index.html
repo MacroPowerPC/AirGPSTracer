@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% block title %}GPS 记录查看 - AirGPSTracer{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="/static/leaflet.css" />
+<script src="/static/leaflet.js"></script>
+{% endblock %}
+{% block page_style %}
+<style>
+body{background:#fff}
+#map{height:52vh;width:100%}
+.bar{background:#2c3e50;color:#fff;padding:8px 14px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bar button{padding:4px 10px;cursor:pointer;border-radius:4px;border:1px solid #cbd5e1;background:#fff;color:#1e293b;font-size:13px}
+.bar a.dl{padding:3px 9px;background:#fff;color:#2c3e50;border:1px solid #bdc3c7;border-radius:3px;text-decoration:none;font-size:12.5px}
+.bar a.dl:hover{background:#ecf0f1}
+#wrap{padding:10px}
+#wrap table{border-collapse:collapse;width:100%;font-size:13px}
+#wrap th,#wrap td{border:1px solid #ddd;padding:4px 8px}
+#wrap th{background:#f0f0f0;text-align:left}
+#wrap tr{cursor:pointer}
+#wrap tr.sel{background:#fff3cd}
+#ctrl{background:#34495e;color:#fff;padding:8px 14px;font-size:13px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#ctrl label{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#ctrl select,#ctrl input[type=range]{font-size:13px}
+#ctrl .grp{padding:3px 9px;border:1px solid #5d6d7e;border-radius:4px;background:#2c3e50}
+#tlab{font-family:monospace;font-size:12px;background:#2c3e50;padding:3px 9px;border-radius:4px;white-space:nowrap}
+#tspan{flex:1 1 260px;min-width:180px;position:relative;height:28px;display:flex;align-items:center;background:#2c3e50;border-radius:4px;padding:0 14px}
+#tspan .rail{position:absolute;left:8px;right:8px;top:50%;height:4px;margin-top:-2px;background:#5d6d7e;border-radius:2px;pointer-events:none}
+#tspan .fill{position:absolute;top:50%;height:4px;margin-top:-2px;background:#f39c12;border-radius:2px;pointer-events:none}
+#tspan input[type=range]{position:absolute;left:8px;right:8px;top:0;width:calc(100% - 16px);height:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+#tspan input[type=range]::-webkit-slider-runnable-track{height:100%;background:none;border:none}
+#tspan input[type=range]::-moz-range-track{height:100%;background:none;border:none}
+#tspan input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #f39c12;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+#tspan input[type=range]::-webkit-slider-thumb:active{cursor:grabbing}
+#tspan input[type=range]::-moz-range-thumb{pointer-events:auto;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #f39c12;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+#tspan input[type=range]#tFrom{z-index:2}
+#tspan input[type=range]#tTo{z-index:3}
+#pager{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;flex-wrap:wrap}
+#pager button{padding:5px 12px;cursor:pointer}
+#pager button:disabled{opacity:.4;cursor:default}
+#pager .info{font-family:monospace;margin:0 6px}
+</style>
+{% endblock %}
+{% block content %}
+<div class="bar">
+  <button onclick="refreshAll()">刷新</button>
+  <span style="margin-left:6px">全量导出：</span>
+  <a class="dl" href="/download.kml" title="平滑曲线，只画一条线">KML 曲线</a>
+  <a class="dl" href="/download.kml?pts=1" title="曲线上额外标注每个上报点">KML 带点</a>
+  <a class="dl" href="/download.gpx">GPX</a>
+  <a class="dl" href="/download.csv">CSV</a>
+  <a class="dl" href="/export">NMEA 原始</a>
+  <a class="dl" href="/diag" target="_blank" id="diagLink" title="查看设备自愈重启与异常日志">诊断日志</a>
+  <span id="cnt" style="margin-left:6px"></span>
+  <span id="st" style="margin-left:8px;font-size:13px;opacity:.95"></span>
+</div>
+<div id="ctrl">
+  <span class="grp">轨迹时段
+    <select id="trRange" onchange="onRangeChange()">
+      <option value="0" selected>全部（最初 → 现在）</option>
+      <option value="1">近 1 小时</option>
+      <option value="6">近 6 小时</option>
+      <option value="24">近 24 小时</option>
+      <option value="72">近 3 天</option>
+      <option value="168">近 7 天</option>
+      <option value="custom">自定义</option>
+    </select>
+  </span>
+  <span id="tspan">
+    <span class="rail"></span>
+    <span class="fill" id="tFill"></span>
+    <input type="range" id="tFrom" min="0" max="1000" value="0" oninput="onSlider('from')">
+    <input type="range" id="tTo" min="0" max="1000" value="1000" oninput="onSlider('to')">
+  </span>
+  <span id="tlab">--</span>
+  <span class="grp">轨迹点数 <span id="trCnt">0</span></span>
+</div>
+<div id="map"></div>
+<div id="pager">
+  <button id="btnFirst" onclick="gotoPage(1)">« 首页</button>
+  <button id="btnPrev" onclick="gotoPage(page-1)">‹ 上一页</button>
+  <span class="info" id="pgInfo">-</span>
+  <button id="btnNext" onclick="gotoPage(page+1)">下一页 ›</button>
+  <button id="btnLast" onclick="gotoPage(totalPages())">末页 »</button>
+  <label style="margin-left:14px">每页
+    <select id="pageSize" onchange="onPageSizeChange()">
+      <option value="20" selected>20</option>
+      <option value="50">50</option>
+      <option value="100">100</option>
+    </select> 条
+  </label>
+</div>
+<div id="wrap"><table><thead><tr><th>#</th><th>记录时间</th><th>北京时间</th><th>纬度</th><th>经度</th><th>海拔m</th><th>速度kn</th><th>卫星</th></tr></thead><tbody id="rows"></tbody></table></div>
+{% endblock %}
+{% block page_script %}
+<script>
+var map = L.map('map').setView([31.2304, 121.4737], 12);
+L.Icon.Default.imagePath = '/static/images/';
+L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {subdomains:['1','2','3','4'], maxZoom:18}).addTo(map);
+var line = L.polyline([], {color:'#e74c3c', weight:3}).addTo(map);
+var lastMarker = null;
+var PAGE_SIZE = 20;
+var page = 1;
+var total = 0;
+var recsCache = [];
+var tMin = 0, tMax = 1;
+var nPts = 0;
+var axTimes = [];
+var trackSeq = 0;
+var customFrom = 0, customTo = 1000;
+var tReady = false;
+
+function totalPages(){ return Math.max(1, Math.ceil(total / PAGE_SIZE)); }
+function fmtLocal(unix){ return unix ? fmtBj(unix) : '--'; }
+
+function selectByIndex(i){
+  var x = recsCache[i];
+  if(!x) return;
+  var rows = document.querySelectorAll('#rows tr');
+  for(var k=0;k<rows.length;k++){ rows[k].className = (k===i) ? 'sel' : ''; }
+  if(x.lat && x.lon){
+    var g = wgs2gcj(x.lat, x.lon);
+    var latlng = [g[0], g[1]];
+    if(lastMarker) map.removeLayer(lastMarker);
+    lastMarker = L.marker(latlng).addTo(map).bindPopup('#' + x.id + ' ' + escHtml(x.ts || '') + '<br>' + fmtBj(x.unix));
+    map.panTo(latlng);
+  }
+}
+
+function slider2idx(v, lo, hi){
+  if(nPts <= 0) return 0;
+  var last = Math.max(0, nPts - 1);
+  var i = Math.round(v / 1000 * last);
+  if(lo != null && i < lo) i = lo;
+  if(hi != null && i > hi) i = hi;
+  return i;
+}
+function idx2slider(i){
+  var last = Math.max(1, nPts - 1);
+  return Math.max(0, Math.min(1000, Math.round(i / last * 1000)));
+}
+function idx2unix(i){
+  if(axTimes.length === 0) return null;
+  if(i < 0) i = 0;
+  if(i >= axTimes.length) i = axTimes.length - 1;
+  return axTimes[i];
+}
+function setSliders(f, t){
+  document.getElementById('tFrom').value = f;
+  document.getElementById('tTo').value = t;
+  customFrom = f; customTo = t;
+  updateTlab();
+}
+function onSlider(which){
+  var ef = document.getElementById('tFrom');
+  var et = document.getElementById('tTo');
+  var f = parseInt(ef.value, 10), t = parseInt(et.value, 10);
+  if(which === 'from' && f > t){ t = f; et.value = t; }
+  if(which === 'to'   && t < f){ f = t; ef.value = f; }
+  if(f === t){
+    if(which === 'from'){ et.style.zIndex = 4; ef.style.zIndex = 3; }
+    else { ef.style.zIndex = 4; et.style.zIndex = 3; }
+  } else { ef.style.zIndex = 2; et.style.zIndex = 3; }
+  document.getElementById('trRange').value = 'custom';
+  customFrom = f; customTo = t;
+  updateTlab();
+  loadTrack();
+}
+function updateTlab(){
+  var f = parseInt(document.getElementById('tFrom').value, 10);
+  var t = parseInt(document.getElementById('tTo').value, 10);
+  var i0 = slider2idx(f), i1 = slider2idx(t);
+  var u0 = idx2unix(i0), u1 = idx2unix(i1);
+  document.getElementById('tlab').textContent =
+    (u0 == null ? '暂无定位' : fmtLocal(u0) + '  →  ' + fmtLocal(u1));
+  var fill = document.getElementById('tFill');
+  fill.style.left  = 'calc(8px + (100% - 16px) * ' + (f / 1000) + ')';
+  fill.style.width = 'calc((100% - 16px) * ' + ((t - f) / 1000) + ')';
+}
+function onRangeChange(){
+  var v = document.getElementById('trRange').value;
+  if(v === 'custom'){ updateTlab(); loadTrack(); return; }
+  var hours = parseInt(v, 10);
+  if(hours === 0){
+    setSliders(0, 1000);
+  }else{
+    var startU = tMax - hours * 3600;
+    var seq = ++trackSeq;
+    fetch('/track?from=' + startU + '&to=' + tMax)
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(seq !== trackSeq) return;
+        var skip = d.n || 0;
+        var i0 = Math.max(0, nPts - skip);
+        setSliders(idx2slider(i0), 1000);
+        loadTrack();
+      })
+      .catch(function(){ setSliders(0, 1000); loadTrack(); });
+    return;
+  }
+  loadTrack();
+}
+function loadTrack(){
+  var f = parseInt(document.getElementById('tFrom').value, 10);
+  var t = parseInt(document.getElementById('tTo').value, 10);
+  var i0 = slider2idx(f), i1 = slider2idx(t);
+  var seq = ++trackSeq;
+  fetch('/track?i0=' + i0 + '&i1=' + i1)
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if(seq !== trackSeq) return;
+      var lls = [];
+      var arr = d.points || [];
+      document.getElementById('trCnt').textContent = arr.length;
+      for(var i=0;i<arr.length;i++){
+        if(arr[i].lat != null && arr[i].lon != null){
+          var g = wgs2gcj(arr[i].lat, arr[i].lon);
+          lls.push([g[0], g[1]]);
+        }
+      }
+      line.setLatLngs(lls);
+      if(lls.length){ map.fitBounds(line.getBounds()); }
+      else { document.getElementById('trCnt').textContent = '0（该时段无定位点）'; }
+      updateTlab();
+    })
+    .catch(function(){});
+}
+function gotoPage(p){
+  var tp = totalPages();
+  if(p < 1) p = 1;
+  if(p > tp) p = tp;
+  page = p;
+  loadRecords();
+}
+function onPageSizeChange(){
+  PAGE_SIZE = parseInt(document.getElementById('pageSize').value, 10) || 20;
+  page = 1;
+  loadRecords();
+}
+function refreshAll(){
+  Promise.all([
+    fetch('/meta').then(function(r){ return r.json(); }),
+    fetch('/axmap').then(function(r){ return r.json(); })
+  ]).then(function(res){
+    var m = res[0], a = res[1];
+    if(m && m.min_unix != null){ tMin = m.min_unix; tMax = m.max_unix; }
+    else { tMin = 0; tMax = 1; }
+    nPts = m && m.npts ? m.npts : 0;
+    axTimes = (a && a.times) ? a.times : [];
+    if(nPts !== axTimes.length) nPts = axTimes.length;
+    if(!tReady){ setSliders(0, 1000); tReady = true; }
+    onRangeChange();
+    loadRecords();
+  }).catch(function(){ loadRecords(); });
+}
+function loadRecords(){
+  fetch('/records?page=' + page + '&size=' + PAGE_SIZE)
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      recsCache = d.records || [];
+      total = d.total || 0;
+      if(d.min_unix != null && tMax <= 1){ tMin = d.min_unix; tMax = d.max_unix; updateTlab(); }
+      document.getElementById('cnt').textContent = '共 ' + total + ' 条';
+      var tbody = document.getElementById('rows');
+      tbody.innerHTML = '';
+      for(var i=0;i<recsCache.length;i++){
+        var x = recsCache[i];
+        var tr = document.createElement('tr');
+        tr.setAttribute('data-idx', i);
+        tr.innerHTML = '<td>'+x.id+'</td>'
+          +'<td>'+escHtml(x.ts||'')+'</td>'
+          +'<td>'+fmtBj(x.unix)+'</td>'
+          +'<td class="num">'+(x.lat!=null?x.lat.toFixed(6):'')+'</td>'
+          +'<td class="num">'+(x.lon!=null?x.lon.toFixed(6):'')+'</td>'
+          +'<td class="num">'+(x.alt!=null?x.alt.toFixed(1):'')+'</td>'
+          +'<td class="num">'+(x.speed!=null?x.speed.toFixed(1):'')+'</td>'
+          +'<td>'+(x.sats||'')+'</td>';
+        tr.onclick = function(){ selectByIndex(parseInt(this.getAttribute('data-idx'))); };
+        tbody.appendChild(tr);
+      }
+      var tp = totalPages();
+      document.getElementById('pgInfo').textContent = '第 ' + page + ' / ' + tp + ' 页';
+      document.getElementById('btnFirst').disabled = (page <= 1);
+      document.getElementById('btnPrev').disabled  = (page <= 1);
+      document.getElementById('btnNext').disabled  = (page >= tp);
+      document.getElementById('btnLast').disabled  = (page >= tp);
+      if(recsCache.length > 0){ selectByIndex(0); }
+    })
+    .catch(function(){});
+}
+function loadStatus(){
+  fetch('/status').then(function(r){ return r.json(); }).then(function(s){
+    var el = document.getElementById('st');
+    if(!s || (!s.unix && !s.recv_at)){ el.textContent = '暂无状态上报'; return; }
+    var refUnix = s.unix || Math.floor(Date.parse(s.recv_at)/1000);
+    var ago = Math.max(0, Math.round(Date.now()/1000 - refUnix));
+    var t = ago < 60 ? ago + '秒前' : (ago < 3600 ? Math.round(ago/60) + '分钟前' : Math.round(ago/3600) + '小时前');
+    var parts = [
+      '最后上报' + t,
+      '定位' + (s.fix ? '已定位' : '未定位'),
+      'GNSS' + (s.gnss_on ? '开' : '关'),
+      '缓存' + (s.cache != null ? s.cache : '-') + '条'
+    ];
+    if(s.bat != null){ parts.push('电压' + Number(s.bat).toFixed(2) + 'V'); }
+    if(s.mem != null && s.mem >= 0){
+      parts.push('内存' + s.mem + 'KB' + (s.free_mem != null ? '(余' + s.free_mem + 'KB)' : ''));
+    }
+    if(s.drop != null && s.drop > 0){ parts.push('丢弃' + s.drop + '条'); }
+    if(s.ver){ parts.push('v' + s.ver); }
+    if(s.rst){
+      var rtxt = '重启:' + s.rst;
+      if(s.heal != null && s.heal > 0){ rtxt += '(自愈' + s.heal + '次)'; }
+      parts.push(rtxt);
+    }else if(s.heal != null && s.heal > 0){
+      parts.push('自愈' + s.heal + '次');
+    }
+    el.textContent = parts.join(' · ');
+    var warn = (s.drop > 0) || (s.err) || (s.rst && String(s.rst).indexOf('heal:') === 0);
+    el.style.color = warn ? '#f1c40f' : '#fff';
+    var dl = document.getElementById('diagLink');
+    if(dl){
+      if(s.err){
+        dl.style.background='#e74c3c'; dl.style.color='#fff'; dl.style.borderColor='#c0392b';
+        dl.textContent='诊断日志(有异常)';
+      }else if(s.rst && String(s.rst).indexOf('heal:') === 0){
+        dl.style.background='#f39c12'; dl.style.color='#fff'; dl.style.borderColor='#d35400';
+        dl.textContent='诊断日志(近期自愈)';
+      }else{
+        dl.style.background=''; dl.style.color=''; dl.style.borderColor='';
+        dl.textContent='诊断日志';
+      }
+    }
+  }).catch(function(){});
+}
+refreshAll();
+loadStatus();
+setInterval(function(){ loadRecords(); loadStatus(); }, 30000);
+</script>
+{% endblock %}

@@ -1,0 +1,410 @@
+{% extends "base.html" %}
+{% block title %}数据管理 - AirGPSTracer{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="/static/leaflet.css" />
+<script src="/static/leaflet.js"></script>
+{% endblock %}
+{% block page_style %}
+<style>
+.form-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:10px}
+.fg{display:flex;flex-direction:column;gap:4px;min-width:120px}
+.fg label{font-size:12.5px;font-weight:500;color:#334155}
+.fg.grow{flex:1 1 200px}
+#previewMap{height:220px;width:100%;border-radius:6px;border:1px solid #cbd5e1;margin-top:10px}
+.chk-line{display:flex;align-items:center;gap:6px;font-size:13px;margin:8px 0;cursor:pointer}
+.pager{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap;font-size:13px}
+.action-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.action-tabs button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.confirm-box{background:#fef2f2;border:1px solid #fecaca;border-radius:6px;padding:10px 12px;margin-top:10px}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="grid-2">
+    <!-- 左栏：轨迹归档 -->
+    <div class="card" id="archive">
+      <h2>
+        <span>轨迹归档（保存为出行记录）</span>
+        <a class="btn btn-sm" href="/trips">查看全部归档 →</a>
+      </h2>
+      <p class="muted" style="margin:0 0 10px">输入主表起止编号（或从下方速查表点击「设为起点/终点」），深拷贝为独立出行记录，可供单独查看地图与导出下载。</p>
+
+      <div class="form-row">
+        <div class="fg">
+          <label for="arcStart">起始编号 (ID)</label>
+          <input type="number" id="arcStart" min="1" placeholder="如 100">
+        </div>
+        <div class="fg">
+          <label for="arcEnd">结束编号 (ID)</label>
+          <input type="number" id="arcEnd" min="1" placeholder="如 250">
+        </div>
+        <button class="btn" onclick="previewArchive()">预览轨迹与统计</button>
+      </div>
+
+      <div class="form-row">
+        <div class="fg grow">
+          <label for="arcName">出行名称（必填）</label>
+          <input type="text" id="arcName" maxlength="100" placeholder="例如：2026-12-27 周边自驾">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="fg grow">
+          <label for="arcNotes">备注（可选）</label>
+          <input type="text" id="arcNotes" maxlength="500" placeholder="天气、路线说明等">
+        </div>
+      </div>
+
+      <label class="chk-line">
+        <input type="checkbox" id="arcDeleteSrc" onchange="toggleArcDelWarn()">
+        <span>归档成功后，顺便从主表删除该编号范围内的原始记录（可选）</span>
+      </label>
+      <div id="arcDelWarn" class="alert alert-warn" style="display:none">
+        已勾选“同步删除主表记录”：创建归档的同时将从主表 <code>records</code> 删除该段数据（已归档出行快照仍完整保留在服务器）。
+      </div>
+
+      <div id="arcPreviewInfo"></div>
+      <div id="previewMap"></div>
+
+      <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn btn-primary" id="btnCreateArc" onclick="createArchive()">保存为出行归档</button>
+        <span id="arcResult"></span>
+      </div>
+    </div>
+
+    <!-- 右栏：数据库清理工具 -->
+    <div class="card" id="cleanup">
+      <h2><span>数据库清理工具（原 db.py）</span><span class="muted" id="dbSummary"></span></h2>
+      <p class="muted" style="margin:0 0 10px">仅操作主表 <code>records</code>（与 NMEA 原始日志），<strong>不会影响已归档的出行记录和历史心跳</strong>。所有删除前均须先预览影响范围。</p>
+
+      <div class="action-tabs" id="cleanTabs">
+        <button class="btn btn-sm active" data-act="del" onclick="selectCleanAction('del')">删单条</button>
+        <button class="btn btn-sm" data-act="del-range" onclick="selectCleanAction('del-range')">删 ID 范围</button>
+        <button class="btn btn-sm" data-act="del-last" onclick="selectCleanAction('del-last')">删最近 N 条</button>
+        <button class="btn btn-sm" data-act="del-before" onclick="selectCleanAction('del-before')">删某时间之前</button>
+        <button class="btn btn-sm" data-act="del-all" onclick="selectCleanAction('del-all')">清空全部</button>
+        <button class="btn btn-sm" data-act="init" onclick="selectCleanAction('init')">初始化数据库</button>
+      </div>
+
+      <div id="cleanInputs"></div>
+
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" onclick="previewClean()">1. 预览影响范围</button>
+      </div>
+
+      <div id="cleanPreviewBox"></div>
+      <div id="cleanExecResult"></div>
+    </div>
+  </div>
+
+  <!-- 下栏：主表编号速查表 -->
+  <div class="card">
+    <h2>
+      <span>主表记录编号速查（方便选取起止 ID）</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-weight:400">
+        <input type="number" id="fltFrom" min="1" placeholder="起始 ID" style="width:100px">
+        <span>~</span>
+        <input type="number" id="fltTo" min="1" placeholder="结束 ID" style="width:100px">
+        <button class="btn btn-sm btn-primary" onclick="applyFilter()">筛选</button>
+        <button class="btn btn-sm" onclick="clearFilter()">重置</button>
+      </div>
+    </h2>
+    <div class="pager">
+      <button class="btn btn-sm" id="rFirst" onclick="gotoRecPage(1)">« 首页</button>
+      <button class="btn btn-sm" id="rPrev" onclick="gotoRecPage(recPage-1)">‹ 上一页</button>
+      <span class="num" id="rInfo">-</span>
+      <button class="btn btn-sm" id="rNext" onclick="gotoRecPage(recPage+1)">下一页 ›</button>
+      <button class="btn btn-sm" id="rLast" onclick="gotoRecPage(recTotalPages())">末页 »</button>
+      <span class="muted" id="rTotal"></span>
+    </div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr><th>编号 #</th><th>北京时间</th><th>纬度</th><th>经度</th><th>速度 kn</th><th>卫星</th><th>快捷操作</th></tr>
+        </thead>
+        <tbody id="recRows"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block page_script %}
+<script>
+// ---- 预览小地图 ----
+var pMap = L.map('previewMap').setView([31.2304, 121.4737], 11);
+L.Icon.Default.imagePath = '/static/images/';
+L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {subdomains:['1','2','3','4'], maxZoom:18}).addTo(pMap);
+var pLine = L.polyline([], {color:'#2563eb', weight:3}).addTo(pMap);
+
+function toggleArcDelWarn(){
+  document.getElementById('arcDelWarn').style.display = document.getElementById('arcDeleteSrc').checked ? 'block' : 'none';
+}
+
+function previewArchive(){
+  var s = parseInt(document.getElementById('arcStart').value, 10);
+  var e = parseInt(document.getElementById('arcEnd').value, 10);
+  var box = document.getElementById('arcPreviewInfo');
+  if(!s || !e){ box.innerHTML = '<div class="alert alert-warn">请填写有效的起始编号与结束编号。</div>'; return; }
+  apiFetch('/api/trips/preview', {
+    method: 'POST',
+    body: JSON.stringify({start_id: s, end_id: e})
+  }).then(function(d){
+    var st = d.stats || {};
+    var km = (Number(st.distance_m || 0) / 1000).toFixed(2);
+    if(!st.point_count){
+      box.innerHTML = '<div class="alert alert-warn">编号 ' + d.start_id + ' ~ ' + d.end_id + ' 范围内没有记录。</div>';
+      pLine.setLatLngs([]);
+      return;
+    }
+    box.innerHTML = '<div class="alert alert-info">'
+      + '<strong>预览范围：</strong>#' + d.start_id + ' ~ #' + d.end_id
+      + ' · 共 <strong>' + st.point_count + '</strong> 条（有效定位 ' + st.fix_count + ' 点）'
+      + ' · 估算里程 <strong>' + km + ' km</strong> · 时长 ' + fmtDur(st.duration_s)
+      + '<br>时间：' + escHtml(st.start_ts) + ' → ' + escHtml(st.end_ts)
+      + '</div>';
+    if(!document.getElementById('arcName').value.trim() && st.start_ts){
+      document.getElementById('arcName').value = st.start_ts.slice(0, 10) + ' 出行 (#' + d.start_id + '-#' + d.end_id + ')';
+    }
+    var lls = (d.points || []).map(function(pt){ var g = wgs2gcj(pt.lat, pt.lon); return [g[0], g[1]]; });
+    pLine.setLatLngs(lls);
+    if(lls.length) pMap.fitBounds(pLine.getBounds(), {padding:[16, 16]});
+  }).catch(function(err){
+    box.innerHTML = '<div class="alert alert-danger">' + escHtml(err.message) + '</div>';
+  });
+}
+
+function createArchive(){
+  var s = parseInt(document.getElementById('arcStart').value, 10);
+  var e = parseInt(document.getElementById('arcEnd').value, 10);
+  var name = document.getElementById('arcName').value.trim();
+  var notes = document.getElementById('arcNotes').value.trim();
+  var delSrc = document.getElementById('arcDeleteSrc').checked;
+  var out = document.getElementById('arcResult');
+  if(!s || !e){ out.innerHTML = '<span style="color:var(--danger)">请填写起止编号</span>'; return; }
+  if(!name){ out.innerHTML = '<span style="color:var(--danger)">请填写出行名称</span>'; return; }
+  if(delSrc && !confirm('你勾选了「归档后顺便删除主表记录」，确认归档 #' + s + '~#' + e + ' 并删除主表对应数据？')) return;
+
+  apiFetch('/api/trips', {
+    method: 'POST',
+    body: JSON.stringify({start_id: s, end_id: e, name: name, notes: notes, delete_source: delSrc})
+  }).then(function(d){
+    var t = d.trip;
+    var extra = t.deleted_source ? ('，并已从主表删除 ' + t.deleted_source + ' 条原记录') : '';
+    out.innerHTML = '<span style="color:var(--ok)">归档成功' + extra + '！<a href="/trips/' + t.id + '">立即查看 #' + t.id + '</a></span>';
+    document.getElementById('arcDeleteSrc').checked = false;
+    toggleArcDelWarn();
+    loadRecs();
+    loadDbSummary();
+  }).catch(function(err){
+    out.innerHTML = '<span style="color:var(--danger)">' + escHtml(err.message) + '</span>';
+  });
+}
+
+// ---- 数据库清理工具 ----
+var curCleanAction = 'del';
+var lastCleanPreview = null;
+
+function selectCleanAction(act){
+  curCleanAction = act;
+  lastCleanPreview = null;
+  document.getElementById('cleanPreviewBox').innerHTML = '';
+  document.getElementById('cleanExecResult').innerHTML = '';
+  document.querySelectorAll('#cleanTabs button').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-act') === act);
+  });
+  var box = document.getElementById('cleanInputs');
+  if(act === 'del'){
+    box.innerHTML = '<div class="form-row"><div class="fg"><label>记录编号 (ID)</label><input type="number" id="cId" min="1" placeholder="单条 ID"></div></div>';
+  }else if(act === 'del-range'){
+    box.innerHTML = '<div class="form-row">'
+      + '<div class="fg"><label>起始编号 (ID)</label><input type="number" id="cStart" min="1"></div>'
+      + '<div class="fg"><label>结束编号 (ID)</label><input type="number" id="cEnd" min="1"></div>'
+      + '</div>';
+  }else if(act === 'del-last'){
+    box.innerHTML = '<div class="form-row"><div class="fg"><label>删除最近条数 (N)</label><input type="number" id="cCount" min="1" value="20"></div></div>';
+  }else if(act === 'del-before'){
+    box.innerHTML = '<div class="form-row"><div class="fg grow"><label>删除此北京时间之前的所有记录</label><input type="datetime-local" id="cBeforeDt" step="1"></div></div>';
+  }else if(act === 'del-all'){
+    box.innerHTML = '<div class="alert alert-warn">将清空主表 <code>records</code> 全部记录。</div>'
+      + '<label class="chk-line"><input type="checkbox" id="cResetSeq" checked><span>同时重置自增编号从 1 开始</span></label>'
+      + '<label class="chk-line"><input type="checkbox" id="cClearLog"><span>同时清空 NMEA 原始日志文件 (gps_records.log)</span></label>';
+  }else if(act === 'init'){
+    box.innerHTML = '<div class="alert alert-danger">初始化模式：清空主表 <code>records</code> 全部记录 + 重置自增 ID 从 1 起 + 清空 <code>gps_records.log</code>（等同 <code>db.py init</code>）。</div>';
+  }
+}
+
+function collectCleanParams(){
+  if(curCleanAction === 'del'){
+    return {id: parseInt(document.getElementById('cId').value, 10)};
+  }
+  if(curCleanAction === 'del-range'){
+    return {
+      start_id: parseInt(document.getElementById('cStart').value, 10),
+      end_id: parseInt(document.getElementById('cEnd').value, 10)
+    };
+  }
+  if(curCleanAction === 'del-last'){
+    return {count: parseInt(document.getElementById('cCount').value, 10)};
+  }
+  if(curCleanAction === 'del-before'){
+    var v = document.getElementById('cBeforeDt').value;
+    if(!v) throw new Error('请选择日期时间');
+    // 将输入的本地时间按北京时间 (+08:00) 解析
+    var ms = Date.parse(v + '+08:00');
+    if(isNaN(ms)) throw new Error('日期时间格式无效');
+    return {before_unix: Math.floor(ms / 1000)};
+  }
+  if(curCleanAction === 'del-all'){
+    return {
+      reset_seq: document.getElementById('cResetSeq').checked,
+      clear_log: document.getElementById('cClearLog').checked
+    };
+  }
+  return {};
+}
+
+function previewClean(){
+  var pbox = document.getElementById('cleanPreviewBox');
+  document.getElementById('cleanExecResult').innerHTML = '';
+  var params;
+  try{ params = collectCleanParams(); }catch(e){
+    pbox.innerHTML = '<div class="alert alert-danger">' + escHtml(e.message) + '</div>';
+    return;
+  }
+  apiFetch('/api/data/preview', {
+    method: 'POST',
+    body: JSON.stringify({action: curCleanAction, params: params})
+  }).then(function(d){
+    lastCleanPreview = {action: curCleanAction, params: params, res: d};
+    var extra = [];
+    if(d.will_reset_seq) extra.push('重置自增 ID');
+    if(d.will_clear_log) extra.push('清空 NMEA 原始日志');
+    var rangeTxt = d.affected > 0
+      ? ('编号 #' + d.min_id + ' ~ #' + d.max_id + '（' + fmtBj(d.min_unix) + ' → ' + fmtBj(d.max_unix) + '）')
+      : '无匹配主表记录';
+    var html = '<div class="confirm-box">'
+      + '<div><strong>影响预览：</strong>将删除主表 <strong>' + d.affected + '</strong> 条记录</div>'
+      + '<div class="muted" style="margin-top:4px">' + escHtml(rangeTxt) + (extra.length ? ' · 附加：' + extra.join('、') : '') + '</div>';
+    if(d.needs_confirm_word){
+      html += '<div style="margin-top:10px"><label style="font-size:12.5px;font-weight:600;color:#991b1b">高危操作确认：请输入 <code>DELETE</code> 后点击执行</label>'
+        + '<div style="margin-top:4px;display:flex;gap:8px;flex-wrap:wrap">'
+        + '<input type="text" id="confirmWord" placeholder="输入 DELETE" style="width:150px">'
+        + '<button class="btn btn-danger" onclick="executeClean()">2. 确认执行删除</button>'
+        + '</div></div>';
+    }else if(d.affected > 0 || d.will_clear_log || d.will_reset_seq){
+      html += '<div style="margin-top:10px"><button class="btn btn-danger" onclick="executeClean()">2. 确认执行删除</button></div>';
+    }
+    html += '</div>';
+    pbox.innerHTML = html;
+  }).catch(function(e){
+    pbox.innerHTML = '<div class="alert alert-danger">' + escHtml(e.message) + '</div>';
+  });
+}
+
+function executeClean(){
+  if(!lastCleanPreview) return;
+  var cwEl = document.getElementById('confirmWord');
+  var cw = cwEl ? cwEl.value.trim() : '';
+  if(!cwEl && !confirm('确认执行该删除操作？此操作不可恢复。')) return;
+
+  apiFetch('/api/data/execute', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: lastCleanPreview.action,
+      params: lastCleanPreview.params,
+      confirm_word: cw
+    })
+  }).then(function(d){
+    var msg = '执行完成：已删除主表 ' + d.deleted + ' 条记录';
+    if(d.reset_seq) msg += '，已重置自增 ID';
+    if(d.cleared_log) msg += '，已清空 NMEA 日志';
+    document.getElementById('cleanPreviewBox').innerHTML = '';
+    document.getElementById('cleanExecResult').innerHTML = '<div class="alert alert-ok">' + escHtml(msg) + '</div>';
+    lastCleanPreview = null;
+    loadRecs();
+    loadDbSummary();
+  }).catch(function(e){
+    document.getElementById('cleanExecResult').innerHTML = '<div class="alert alert-danger">' + escHtml(e.message) + '</div>';
+  });
+}
+
+// ---- 主表记录速查 ----
+var recPage = 1, recSize = 20, recTotal = 0;
+function recTotalPages(){ return Math.max(1, Math.ceil(recTotal / recSize)); }
+function gotoRecPage(p){
+  var tp = recTotalPages();
+  recPage = Math.max(1, Math.min(tp, p));
+  loadRecs();
+}
+function applyFilter(){ recPage = 1; loadRecs(); }
+function clearFilter(){
+  document.getElementById('fltFrom').value = '';
+  document.getElementById('fltTo').value = '';
+  recPage = 1;
+  loadRecs();
+}
+function setArcStart(id){
+  document.getElementById('arcStart').value = id;
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+function setArcEnd(id){
+  document.getElementById('arcEnd').value = id;
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+function quickDelOne(id){
+  selectCleanAction('del');
+  document.getElementById('cId').value = id;
+  previewClean();
+  document.getElementById('cleanup').scrollIntoView({behavior: 'smooth'});
+}
+function loadRecs(){
+  var url = '/records?page=' + recPage + '&size=' + recSize;
+  var f1 = document.getElementById('fltFrom').value.trim();
+  var f2 = document.getElementById('fltTo').value.trim();
+  if(f1) url += '&id_from=' + encodeURIComponent(f1);
+  if(f2) url += '&id_to=' + encodeURIComponent(f2);
+  apiFetch(url).then(function(d){
+    recTotal = d.total || 0;
+    var rows = d.records || [];
+    var tb = document.getElementById('recRows');
+    if(!rows.length){
+      tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px">暂无记录</td></tr>';
+    }else{
+      tb.innerHTML = rows.map(function(x){
+        return '<tr>'
+          + '<td class="num"><strong>' + x.id + '</strong></td>'
+          + '<td class="num">' + fmtBj(x.unix) + '</td>'
+          + '<td class="num">' + (x.lat != null ? Number(x.lat).toFixed(6) : '-') + '</td>'
+          + '<td class="num">' + (x.lon != null ? Number(x.lon).toFixed(6) : '-') + '</td>'
+          + '<td class="num">' + (x.speed != null ? Number(x.speed).toFixed(1) : '-') + '</td>'
+          + '<td class="num">' + (x.sats != null ? x.sats : '-') + '</td>'
+          + '<td style="white-space:nowrap">'
+          + '<button class="btn btn-sm" onclick="setArcStart(' + x.id + ')">设为起点</button> '
+          + '<button class="btn btn-sm" onclick="setArcEnd(' + x.id + ')">设为终点</button> '
+          + '<button class="btn btn-sm btn-danger" onclick="quickDelOne(' + x.id + ')">删</button>'
+          + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+    var tp = recTotalPages();
+    document.getElementById('rInfo').textContent = '第 ' + recPage + ' / ' + tp + ' 页';
+    document.getElementById('rTotal').textContent = '共 ' + recTotal + ' 条';
+    document.getElementById('rFirst').disabled = recPage <= 1;
+    document.getElementById('rPrev').disabled = recPage <= 1;
+    document.getElementById('rNext').disabled = recPage >= tp;
+    document.getElementById('rLast').disabled = recPage >= tp;
+  }).catch(function(){});
+}
+
+function loadDbSummary(){
+  apiFetch('/api/system/info').then(function(d){
+    var c = d.counts || {};
+    var rng = (c.min_record_id != null) ? ('ID ' + c.min_record_id + '~' + c.max_record_id) : '空';
+    document.getElementById('dbSummary').textContent = '主表 ' + (c.records_count || 0) + ' 条 (' + rng + ') · 归档 ' + (c.trips_count || 0) + ' 次';
+  }).catch(function(){});
+}
+
+selectCleanAction('del');
+loadRecs();
+loadDbSummary();
+</script>
+{% endblock %}

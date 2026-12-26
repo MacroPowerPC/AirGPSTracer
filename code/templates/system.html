@@ -1,0 +1,430 @@
+{% extends "base.html" %}
+{% block title %}系统管理 - AirGPSTracer{% endblock %}
+{% block page_style %}
+<style>
+.subtabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
+.subtabs button{padding:7px 14px;border-radius:6px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:13.5px;color:#334155;font-weight:500}
+.subtabs button.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+.chart-box{border:1px solid #e2e8f0;border-radius:6px;padding:12px;background:#fff}
+.chart-title{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;font-size:13.5px;font-weight:600;color:#1e293b}
+.chart-title small{font-weight:400;color:var(--muted);font-size:12px}
+.svg-wrap{width:100%;overflow:hidden}
+.svg-wrap svg{width:100%;height:175px;display:block}
+.form-card{max-width:480px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:13px;font-weight:500;margin-bottom:4px;color:#334155}
+.field input{width:100%}
+pre.err{margin:0;white-space:pre-wrap;word-break:break-all;background:#fef2f2;padding:6px;border:1px solid #fecaca;border-radius:4px;max-height:200px;overflow:auto;font-size:12px}
+.bar-bg{height:10px;background:#e2e8f0;border-radius:5px;overflow:hidden;margin-top:6px}
+.bar-fg{height:100%;background:var(--accent);border-radius:5px}
+.pager{display:flex;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap;font-size:13px}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="subtabs" id="sysTabs">
+    <button class="active" data-tab="heartbeats" onclick="switchTab('heartbeats')">心跳监控与分析</button>
+    <button data-tab="diag" onclick="switchTab('diag')">设备诊断日志</button>
+    <button data-tab="security" onclick="switchTab('security')">访问密码与安全</button>
+    <button data-tab="server" onclick="switchTab('server')">服务端状态</button>
+  </div>
+
+  <!-- Tab 1: 心跳监控与分析 -->
+  <div class="tab-panel active" id="tab-heartbeats">
+    <div class="card">
+      <h2>
+        <span>实时设备心跳概览</span>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:400">
+          <label class="muted">分析窗口：
+            <select id="hbHours" onchange="onHbWindowChange()">
+              <option value="24" selected>近 24 小时</option>
+              <option value="72">近 3 天</option>
+              <option value="168">近 7 天</option>
+              <option value="720">近 30 天</option>
+              <option value="0">全部历史</option>
+            </select>
+          </label>
+          <button class="btn btn-sm" onclick="loadHeartbeats()">刷新</button>
+        </div>
+      </h2>
+      <div class="grid-4" id="hbCards">
+        <div class="stat-box"><div class="k">最新心跳</div><div class="v" id="kLast">-</div><div class="sub" id="kLastSub">-</div></div>
+        <div class="stat-box"><div class="k">VBAT 电压</div><div class="v" id="kBat">-</div><div class="sub" id="kBatSub">-</div></div>
+        <div class="stat-box"><div class="k">Lua 内存</div><div class="v" id="kMem">-</div><div class="sub" id="kMemSub">-</div></div>
+        <div class="stat-box"><div class="k">窗口心跳 / 间隔</div><div class="v" id="kGap">-</div><div class="sub" id="kGapSub">-</div></div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:16px">
+      <div class="chart-box">
+        <div class="chart-title"><span>VBAT 供电电压趋势 (V)</span><small id="subBatChart">-</small></div>
+        <div class="svg-wrap" id="chartBat"></div>
+      </div>
+      <div class="chart-box">
+        <div class="chart-title"><span>Lua 内存占用趋势 (KB)</span><small id="subMemChart">-</small></div>
+        <div class="svg-wrap" id="chartMem"></div>
+      </div>
+      <div class="chart-box">
+        <div class="chart-title"><span>设备端未上传缓存条数</span><small id="subCacheChart">-</small></div>
+        <div class="svg-wrap" id="chartCache"></div>
+      </div>
+      <div class="chart-box">
+        <div class="chart-title"><span>心跳到达间隔分布 (分钟)</span><small id="subGapChart">蓝色≤15m · 橙色>15m</small></div>
+        <div class="svg-wrap" id="chartGap"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span>历史心跳明细</span><span class="muted" id="hbTotalTxt"></span></h2>
+      <div class="pager">
+        <button class="btn btn-sm" id="hbFirst" onclick="gotoHbPage(1)">« 首页</button>
+        <button class="btn btn-sm" id="hbPrev" onclick="gotoHbPage(hbPage-1)">‹ 上一页</button>
+        <span class="num" id="hbPgInfo">-</span>
+        <button class="btn btn-sm" id="hbNext" onclick="gotoHbPage(hbPage+1)">下一页 ›</button>
+        <button class="btn btn-sm" id="hbLast" onclick="gotoHbPage(hbTotalPages())">末页 »</button>
+      </div>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>接收时间（北京）</th>
+              <th>间隔</th>
+              <th>模式 / 定位</th>
+              <th>电压 V</th>
+              <th>内存 / 余量 KB</th>
+              <th>缓存 / 丢弃</th>
+              <th>版本</th>
+              <th>启动 / 自愈 / 原因</th>
+            </tr>
+          </thead>
+          <tbody id="hbRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: 设备诊断日志 -->
+  <div class="tab-panel" id="tab-diag">
+    <div class="card">
+      <h2>
+        <span>设备诊断与自愈日志（整合 /diag）</span>
+        <span>
+          <button class="btn btn-sm" onclick="loadDiag()">刷新</button>
+          <a class="btn btn-sm" href="/diag" target="_blank">打开独立 /diag</a>
+          <a class="btn btn-sm" href="/diag?format=json" target="_blank">JSON</a>
+        </span>
+      </h2>
+      <div class="muted" id="diagCount" style="margin-bottom:10px"></div>
+      <div style="overflow-x:auto">
+        <table class="tbl">
+          <thead>
+            <tr><th>北京时间</th><th>类型</th><th>版本</th><th>启动/自愈</th><th>重启原因</th><th>电压/内存</th><th>异常日志 (errDump)</th></tr>
+          </thead>
+          <tbody id="diagRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: 访问密码与安全 -->
+  <div class="tab-panel" id="tab-security">
+    <div class="card">
+      <h2><span>网页访问密码管理</span></h2>
+      <div class="alert alert-info">
+        <strong>架构隔离说明：</strong>此处的访问密码仅用于保护 Web 控制台与查询/管理接口；Air780EGG 设备端上传轨迹（<code>POST /upload</code>）和心跳（<code>POST /status</code>）使用独立的环境变量 <code>GPS_TOKEN</code>，<strong>修改网页密码完全不影响设备正常上传数据</strong>。
+      </div>
+      <div class="grid-2">
+        <div class="form-card">
+          <h3>修改网页登录密码</h3>
+          <div id="pwMsg"></div>
+          <div class="field">
+            <label for="oldPass">当前密码</label>
+            <input type="password" id="oldPass" autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="newPass">新密码（至少 8 位）</label>
+            <input type="password" id="newPass" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="cfmPass">确认新密码</label>
+            <input type="password" id="cfmPass" autocomplete="new-password">
+          </div>
+          <button class="btn btn-primary" onclick="changePassword()">确认修改密码</button>
+        </div>
+        <div>
+          <h3>当前认证与 Token 状态</h3>
+          <table class="tbl" id="secTable">
+            <tbody>
+              <tr><th>当前管理用户名</th><td class="num" id="secUser">-</td></tr>
+              <tr><th>当前密码来源</th><td id="secPwSrc">-</td></tr>
+              <tr><th>设备上传 GPS_TOKEN</th><td id="secTok">-</td></tr>
+              <tr><th>运维脚本兼容</th><td>支持 HTTP Basic Auth 与浏览器 Session Cookie 双通道（改密后脚本请同步使用新密码）</td></tr>
+              <tr><th>忘记密码应急恢复</th><td>SSH 至服务器执行 <code>python3 db.py reset-pass</code> 可清除自定义密码并回退至 <code>.env</code> 初始密码</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 4: 服务端状态 -->
+  <div class="tab-panel" id="tab-server">
+    <div class="card">
+      <h2><span>服务端运行状态与存储概览</span><button class="btn btn-sm" onclick="loadSysInfo()">刷新</button></h2>
+      <div class="grid-4" style="margin-bottom:14px">
+        <div class="stat-box"><div class="k">服务运行时长</div><div class="v" id="svUptime">-</div><div class="sub" id="svStarted">-</div></div>
+        <div class="stat-box"><div class="k">主表轨迹记录</div><div class="v" id="svRecs">-</div><div class="sub" id="svRecRange">-</div></div>
+        <div class="stat-box"><div class="k">已归档出行 / 轨迹点</div><div class="v" id="svTrips">-</div><div class="sub">独立快照存储</div></div>
+        <div class="stat-box"><div class="k">历史心跳记录</div><div class="v" id="svHbs">-</div><div class="sub">持久化落库</div></div>
+      </div>
+      <table class="tbl">
+        <tbody>
+          <tr><th style="width:220px">SQLite 数据库大小</th><td class="num" id="svDbSize">-</td></tr>
+          <tr><th>NMEA 原始日志大小</th><td class="num" id="svLogSize">-</td></tr>
+          <tr><th>设备诊断日志大小</th><td class="num" id="svDiagSize">-</td></tr>
+          <tr><th>磁盘剩余 / 总空间</th><td><span class="num" id="svDisk">-</span><div class="bar-bg"><div class="bar-fg" id="svDiskBar" style="width:0%"></div></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block page_script %}
+<script>
+function switchTab(name){
+  document.querySelectorAll('#sysTabs button').forEach(function(b){
+    b.classList.toggle('active', b.getAttribute('data-tab') === name);
+  });
+  document.querySelectorAll('.tab-panel').forEach(function(p){
+    p.classList.toggle('active', p.id === 'tab-' + name);
+  });
+  if(location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if(name === 'diag') loadDiag();
+  if(name === 'security' || name === 'server') loadSysInfo();
+}
+
+// ---- 纯原生 SVG 折线/柱状图渲染 ----
+function renderLineSvg(containerId, pts, cfg){
+  var el = document.getElementById(containerId);
+  var valid = pts.filter(function(p){ return p.y != null && !isNaN(p.y); });
+  if(!valid.length){
+    el.innerHTML = '<div style="height:175px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px">当前时间窗口暂无数据</div>';
+    return;
+  }
+  var W = 560, H = 175, padL = 44, padR = 14, padT = 14, padB = 26;
+  var pw = W - padL - padR, ph = H - padT - padB;
+  var xs = valid.map(function(p){ return p.x; });
+  var ys = valid.map(function(p){ return p.y; });
+  var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+  if(maxX === minX){ minX -= 60; maxX += 60; }
+  var minY = cfg.minY != null ? Math.min(cfg.minY, Math.min.apply(null, ys)) : Math.min.apply(null, ys);
+  var maxY = cfg.maxY != null ? Math.max(cfg.maxY, Math.max.apply(null, ys)) : Math.max.apply(null, ys);
+  if(maxY === minY){ minY -= 1; maxY += 1; }
+  var spanY = (maxY - minY) * 0.1;
+  if(cfg.minY == null) minY -= spanY;
+  maxY += spanY;
+
+  function sx(x){ return padL + (x - minX) / (maxX - minX) * pw; }
+  function sy(y){ return padT + ph - (y - minY) / (maxY - minY) * ph; }
+
+  var grid = '';
+  for(var g = 0; g <= 3; g++){
+    var gy = padT + ph * g / 3;
+    var val = maxY - (maxY - minY) * g / 3;
+    grid += '<line x1="' + padL + '" y1="' + gy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + gy.toFixed(1) + '" stroke="#e2e8f0" stroke-dasharray="3,3"/>';
+    grid += '<text x="' + (padL - 5) + '" y="' + (gy + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="#64748b">' + val.toFixed(cfg.decimals != null ? cfg.decimals : 1) + '</text>';
+  }
+
+  var body = '';
+  if(cfg.bars){
+    var bw = Math.max(2, Math.min(10, pw / Math.max(valid.length, 10) * 0.7));
+    valid.forEach(function(p){
+      var cx = sx(p.x);
+      var cy = sy(p.y);
+      var bh = Math.max(1, padT + ph - cy);
+      var col = (cfg.warnAbove != null && p.y > cfg.warnAbove) ? '#ea580c' : (cfg.color || '#2563eb');
+      body += '<rect x="' + (cx - bw/2).toFixed(1) + '" y="' + cy.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="' + col + '" opacity="0.85">'
+        + '<title>' + escHtml(fmtBj(p.x) + ' : ' + p.y.toFixed(cfg.decimals != null ? cfg.decimals : 1) + (cfg.unit || '')) + '</title></rect>';
+    });
+  }else{
+    var d = valid.map(function(p, idx){ return (idx ? 'L' : 'M') + sx(p.x).toFixed(1) + ',' + sy(p.y).toFixed(1); }).join(' ');
+    body += '<path d="' + d + '" fill="none" stroke="' + (cfg.color || '#2563eb') + '" stroke-width="2"/>';
+    valid.forEach(function(p){
+      body += '<circle cx="' + sx(p.x).toFixed(1) + '" cy="' + sy(p.y).toFixed(1) + '" r="2.6" fill="' + (cfg.color || '#2563eb') + '">'
+        + '<title>' + escHtml(fmtBj(p.x) + ' : ' + p.y.toFixed(cfg.decimals != null ? cfg.decimals : 2) + (cfg.unit || '')) + '</title></circle>';
+    });
+  }
+
+  var xLabs = '<text x="' + padL + '" y="' + (H - 6) + '" font-size="10" fill="#64748b">' + escHtml(fmtBj(minX).slice(5, 16)) + '</text>'
+    + '<text x="' + (W - padR) + '" y="' + (H - 6) + '" text-anchor="end" font-size="10" fill="#64748b">' + escHtml(fmtBj(maxX).slice(5, 16)) + '</text>';
+
+  el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + grid + body + xLabs + '</svg>';
+}
+
+// ---- 心跳数据加载 ----
+var hbPage = 1, hbSize = 30, hbTotal = 0;
+function hbTotalPages(){ return Math.max(1, Math.ceil(hbTotal / hbSize)); }
+function onHbWindowChange(){ hbPage = 1; loadHeartbeats(); }
+function gotoHbPage(p){ hbPage = Math.max(1, Math.min(hbTotalPages(), p)); loadHeartbeats(); }
+
+function loadHeartbeats(){
+  var hours = document.getElementById('hbHours').value;
+  apiFetch('/api/heartbeats?hours=' + encodeURIComponent(hours) + '&page=' + hbPage + '&size=' + hbSize).then(function(d){
+    var s = d.summary || {};
+    var latest = s.latest;
+    hbTotal = d.total || 0;
+    document.getElementById('hbTotalTxt').textContent = '窗口内 ' + hbTotal + ' 条 · 历史累计 ' + (s.total_all || 0) + ' 条';
+
+    if(latest){
+      var ago = Math.max(0, Math.floor(Date.now()/1000 - latest.recv_unix));
+      document.getElementById('kLast').textContent = fmtDur(ago) + '前';
+      document.getElementById('kLastSub').textContent = (latest.gnss_on ? '行驶/GNSS开' : '停车/GNSS关') + ' · ' + (latest.fix ? '已定位' : '未定位') + (latest.ver ? ' · v' + latest.ver : '');
+    }else{
+      document.getElementById('kLast').textContent = '暂无';
+      document.getElementById('kLastSub').textContent = '等待设备上报心跳';
+    }
+
+    document.getElementById('kBat').textContent = s.last_bat != null ? s.last_bat.toFixed(2) + ' V' : '-';
+    document.getElementById('kBatSub').textContent = (s.min_bat != null) ? ('范围 ' + s.min_bat.toFixed(2) + ' ~ ' + s.max_bat.toFixed(2) + ' V') : '无电压数据';
+
+    document.getElementById('kMem').textContent = s.avg_mem != null ? s.avg_mem + ' KB' : '-';
+    document.getElementById('kMemSub').textContent = '峰值 ' + (s.max_mem != null ? s.max_mem + 'KB' : '-') + ' · 最低余量 ' + (s.min_free_mem != null ? s.min_free_mem + 'KB' : '-');
+
+    document.getElementById('kGap').textContent = (s.total_window || 0) + ' 次';
+    document.getElementById('kGapSub').textContent = '均间隔 ' + (s.avg_gap_s != null ? fmtDur(s.avg_gap_s) : '-') + ' · 最大 ' + (s.max_gap_s != null ? fmtDur(s.max_gap_s) : '-');
+
+    var series = d.series || [];
+    document.getElementById('subBatChart').textContent = s.min_bat != null ? ('最小 ' + s.min_bat + 'V / 最大 ' + s.max_bat + 'V') : '无数据';
+    document.getElementById('subMemChart').textContent = s.max_mem != null ? ('平均 ' + s.avg_mem + 'KB / 峰值 ' + s.max_mem + 'KB') : '无数据';
+    document.getElementById('subCacheChart').textContent = '峰值缓存 ' + (s.max_cache || 0) + ' 条 · 最高丢弃 ' + (s.max_drop || 0) + ' 条';
+
+    renderLineSvg('chartBat', series.map(function(x){ return {x: x.recv_unix, y: x.bat}; }), {color:'#16a34a', decimals:2, unit:' V'});
+    renderLineSvg('chartMem', series.map(function(x){ return {x: x.recv_unix, y: (x.mem != null && x.mem >= 0) ? x.mem : null}; }), {color:'#2563eb', minY:0, decimals:0, unit:' KB'});
+    renderLineSvg('chartCache', series.map(function(x){ return {x: x.recv_unix, y: x.cache}; }), {color:'#7c3aed', minY:0, decimals:0, unit:' 条', bars:true});
+    renderLineSvg('chartGap', series.map(function(x){ return {x: x.recv_unix, y: x.gap_s != null ? (x.gap_s / 60.0) : null}; }), {color:'#0284c7', minY:0, decimals:1, unit:' 分钟', bars:true, warnAbove:15});
+
+    var tb = document.getElementById('hbRows');
+    var items = d.items || [];
+    if(!items.length){
+      tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px">当前窗口暂无心跳记录</td></tr>';
+    }else{
+      tb.innerHTML = items.map(function(it){
+        var modeBadge = it.gnss_on ? '<span class="badge badge-ok">GNSS开</span>' : '<span class="badge badge-muted">停车休眠</span>';
+        var fixBadge = it.fix ? '<span class="badge badge-info">已定位</span>' : '<span class="badge badge-muted">未定位</span>';
+        var rstTxt = (it.boots != null ? it.boots : '-') + ' / ' + (it.heal != null ? it.heal : '-') + (it.rst ? ' · ' + escHtml(it.rst) : '');
+        if(it.has_err) rstTxt += ' <span class="badge badge-danger">err</span>';
+        return '<tr>'
+          + '<td class="num">' + fmtBj(it.recv_unix) + '</td>'
+          + '<td class="num">' + (it.gap_s != null ? fmtDur(it.gap_s) : '-') + '</td>'
+          + '<td>' + modeBadge + ' ' + fixBadge + '</td>'
+          + '<td class="num">' + (it.bat != null ? Number(it.bat).toFixed(2) : '-') + '</td>'
+          + '<td class="num">' + (it.mem != null ? it.mem : '-') + ' / ' + (it.free_mem != null ? it.free_mem : '-') + '</td>'
+          + '<td class="num">' + (it.cache != null ? it.cache : '-') + ' / ' + (it.drop != null ? it.drop : '0') + '</td>'
+          + '<td class="num">' + escHtml(it.ver || '-') + '</td>'
+          + '<td class="num">' + rstTxt + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+    var tp = hbTotalPages();
+    document.getElementById('hbPgInfo').textContent = '第 ' + hbPage + ' / ' + tp + ' 页';
+    document.getElementById('hbFirst').disabled = hbPage <= 1;
+    document.getElementById('hbPrev').disabled = hbPage <= 1;
+    document.getElementById('hbNext').disabled = hbPage >= tp;
+    document.getElementById('hbLast').disabled = hbPage >= tp;
+  }).catch(function(){});
+}
+
+// ---- 诊断日志 ----
+function loadDiag(){
+  apiFetch('/diag?format=json&limit=100').then(function(d){
+    var items = d.items || [];
+    document.getElementById('diagCount').textContent = '共 ' + (d.total || 0) + ' 条，当前显示最新 ' + items.length + ' 条';
+    var tb = document.getElementById('diagRows');
+    if(!items.length){
+      tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px">暂无诊断记录</td></tr>';
+      return;
+    }
+    tb.innerHTML = items.map(function(it){
+      var kind = String(it.kind || 'info');
+      var cls = kind === 'errdump' ? 'badge-danger' : (kind === 'self_heal' ? 'badge-warn' : 'badge-info');
+      var errHtml = it.err ? '<pre class="err">' + escHtml(it.err) + '</pre>' : '-';
+      return '<tr>'
+        + '<td class="num">' + fmtIsoBj(it.recv_at) + '</td>'
+        + '<td><span class="badge ' + cls + '">' + escHtml(kind) + '</span></td>'
+        + '<td class="num">' + escHtml(it.ver || '-') + '</td>'
+        + '<td class="num">' + (it.boots != null ? it.boots : '-') + ' / ' + (it.heal != null ? it.heal : '-') + '</td>'
+        + '<td class="num">' + escHtml(it.rst || '-') + '</td>'
+        + '<td class="num">' + (it.bat != null ? it.bat : '-') + 'V / ' + (it.mem != null ? it.mem : '-') + 'KB</td>'
+        + '<td>' + errHtml + '</td>'
+        + '</tr>';
+    }).join('');
+  }).catch(function(){});
+}
+
+// ---- 系统状态与安全 ----
+function loadSysInfo(){
+  apiFetch('/api/system/info').then(function(d){
+    document.getElementById('secUser').textContent = d.user || '-';
+    document.getElementById('secPwSrc').innerHTML = d.password_source === 'custom'
+      ? '<span class="badge badge-ok">数据库自定义密码（加盐哈希）</span>'
+      : '<span class="badge badge-info">环境变量初始密码 (.env)</span>';
+    document.getElementById('secTok').innerHTML = d.token_configured
+      ? '<span class="badge badge-ok">已配置强密钥（与网页密码完全隔离）</span>'
+      : '<span class="badge badge-warn">未配置或仍为默认占位值</span>';
+
+    document.getElementById('svUptime').textContent = fmtDur(d.uptime_s || 0);
+    document.getElementById('svStarted').textContent = '启动于 ' + (d.started_at || '-');
+    var c = d.counts || {};
+    document.getElementById('svRecs').textContent = c.records_count || 0;
+    document.getElementById('svRecRange').textContent = c.min_record_id != null ? ('编号 #' + c.min_record_id + ' ~ #' + c.max_record_id) : '主表为空';
+    document.getElementById('svTrips').textContent = (c.trips_count || 0) + ' / ' + (c.trip_points_count || 0);
+    document.getElementById('svHbs').textContent = c.heartbeats_count || 0;
+    document.getElementById('svDbSize').textContent = fmtBytes(d.db_size_bytes);
+    document.getElementById('svLogSize').textContent = fmtBytes(d.log_size_bytes);
+    document.getElementById('svDiagSize').textContent = fmtBytes(d.diag_log_size_bytes);
+
+    if(d.disk_total_bytes){
+      var used = d.disk_total_bytes - (d.disk_free_bytes || 0);
+      var pct = Math.min(100, Math.max(0, Math.round(used / d.disk_total_bytes * 100)));
+      document.getElementById('svDisk').textContent = '可用 ' + fmtBytes(d.disk_free_bytes) + ' / 共 ' + fmtBytes(d.disk_total_bytes) + '（已用 ' + pct + '%）';
+      var bar = document.getElementById('svDiskBar');
+      bar.style.width = pct + '%';
+      bar.style.background = pct >= 85 ? '#dc2626' : (pct >= 70 ? '#d97706' : '#2563eb');
+    }
+  }).catch(function(){});
+}
+
+function changePassword(){
+  var oldP = document.getElementById('oldPass').value;
+  var newP = document.getElementById('newPass').value;
+  var cfmP = document.getElementById('cfmPass').value;
+  var box = document.getElementById('pwMsg');
+  if(!oldP || !newP || !cfmP){
+    box.innerHTML = '<div class="alert alert-warn">请完整填写当前密码与新密码。</div>';
+    return;
+  }
+  apiFetch('/api/system/password', {
+    method: 'POST',
+    body: JSON.stringify({old_password: oldP, new_password: newP, confirm_password: cfmP})
+  }).then(function(d){
+    box.innerHTML = '<div class="alert alert-ok">' + escHtml(d.msg || '密码已更新') + '</div>';
+    document.getElementById('oldPass').value = '';
+    document.getElementById('newPass').value = '';
+    document.getElementById('cfmPass').value = '';
+    setTimeout(function(){ window.location.href = '/login?next=%2Fsystem%23security'; }, 1500);
+  }).catch(function(e){
+    box.innerHTML = '<div class="alert alert-danger">' + escHtml(e.message) + '</div>';
+  });
+}
+
+// 初始加载与 URL hash 路由
+var initHash = (location.hash || '').replace('#', '');
+if(['heartbeats', 'diag', 'security', 'server'].indexOf(initHash) >= 0){
+  switchTab(initHash);
+}
+loadHeartbeats();
+loadSysInfo();
+</script>
+{% endblock %}

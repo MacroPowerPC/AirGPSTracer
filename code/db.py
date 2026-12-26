@@ -10,13 +10,14 @@
   python3 db.py del-before <unix> # 删 unix 时间戳之前的所有记录
   python3 db.py del <id>          # 删单条
   python3 db.py list 20           # 查看（默认 20 条，最新在上）
+  python3 db.py reset-pass        # 清除网页自定义密码，回退到 .env 中的 GPS_VIEW_PASS
 """
 import os
 import sqlite3
 import sys
 
-DB = "/opt/gps-receiver/gps.db"
-LOG = "/opt/gps-receiver/gps_records.log"
+DB = os.environ.get("GPS_DB", "/opt/gps-receiver/gps.db")
+LOG = os.environ.get("GPS_LOG", "/opt/gps-receiver/gps_records.log")
 
 
 def reset_seq(conn):
@@ -68,6 +69,17 @@ def main():
         if os.path.exists(LOG):
             open(LOG, "w").close()
         print("database initialized: records cleared, id reset, nmea log cleared")
+    elif cmd == "reset-pass":
+        try:
+            conn.execute("DELETE FROM app_settings WHERE key='view_pass_hash'")
+            conn.execute(
+                "INSERT INTO app_settings(key, value, updated_at) VALUES('session_version', '9999', datetime('now')) "
+                "ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT), updated_at = datetime('now')"
+            )
+            conn.commit()
+            print("custom web password cleared; fallback to GPS_VIEW_PASS env")
+        except sqlite3.OperationalError:
+            print("app_settings table not found; already using GPS_VIEW_PASS env")
     else:
         print(__doc__)
     conn.close()

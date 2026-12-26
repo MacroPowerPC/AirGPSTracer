@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}出行归档 - AirGPSTracer{% endblock %}
+{% block page_style %}
+<style>
+.trip-actions{display:flex;flex-wrap:wrap;gap:6px}
+.modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.5);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.modal-mask.open{display:flex}
+.modal{background:#fff;border-radius:8px;width:100%;max-width:440px;padding:18px;box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.modal h3{margin:0 0 12px;font-size:16px}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:13px;font-weight:500;margin-bottom:4px}
+.field input,.field textarea{width:100%}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-wrap">
+  <div class="card">
+    <h2>
+      <span>出行轨迹归档</span>
+      <span>
+        <a class="btn btn-primary" href="/data#archive">+ 新建出行归档</a>
+        <button class="btn" onclick="loadTrips()">刷新</button>
+      </span>
+    </h2>
+    <p class="muted" style="margin:0 0 12px">已归档的出行记录以独立快照存储在服务器上；后续在数据管理页清理主表记录不会影响已归档出行。</p>
+    <div id="msgBox"></div>
+    <div style="overflow-x:auto">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>出行名称 / 备注</th>
+            <th>原编号范围</th>
+            <th>起止时间（北京）</th>
+            <th>里程 / 耗时</th>
+            <th>点数（有效）</th>
+            <th>最高速</th>
+            <th>下载</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tripRows">
+          <tr><td colspan="9" class="empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="editModal">
+  <div class="modal">
+    <h3>编辑出行信息</h3>
+    <input type="hidden" id="editId">
+    <div class="field">
+      <label for="editName">出行名称</label>
+      <input type="text" id="editName" maxlength="100">
+    </div>
+    <div class="field">
+      <label for="editNotes">备注</label>
+      <textarea id="editNotes" rows="3" maxlength="500"></textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="closeEdit()">取消</button>
+      <button class="btn btn-primary" onclick="saveEdit()">保存</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block page_script %}
+<script>
+var tripsCache = [];
+function showMsg(text, kind){
+  var box = document.getElementById('msgBox');
+  if(!text){ box.innerHTML = ''; return; }
+  box.innerHTML = '<div class="alert alert-' + (kind || 'info') + '">' + escHtml(text) + '</div>';
+}
+function loadTrips(){
+  apiFetch('/api/trips').then(function(d){
+    tripsCache = d.trips || [];
+    var tb = document.getElementById('tripRows');
+    if(!tripsCache.length){
+      tb.innerHTML = '<tr><td colspan="9" class="empty">暂无出行归档，前往 <a href="/data">数据管理</a> 选择起止编号创建第一次归档。</td></tr>';
+      return;
+    }
+    tb.innerHTML = tripsCache.map(function(t){
+      var km = (Number(t.distance_m || 0) / 1000).toFixed(2) + ' km';
+      var maxKmh = t.max_speed_kn != null ? (Number(t.max_speed_kn) * 1.852).toFixed(1) + ' km/h' : '-';
+      return '<tr>'
+        + '<td class="num">#' + t.id + '</td>'
+        + '<td><a href="/trips/' + t.id + '" style="font-weight:600;color:#1d4ed8;text-decoration:none">' + escHtml(t.name) + '</a>'
+        + (t.notes ? '<div class="muted">' + escHtml(t.notes) + '</div>' : '') + '</td>'
+        + '<td class="num">' + (t.source_start_id || '-') + ' ~ ' + (t.source_end_id || '-') + '</td>'
+        + '<td class="num">' + escHtml(t.start_ts || fmtBj(t.start_unix)) + '<br>' + escHtml(t.end_ts || fmtBj(t.end_unix)) + '</td>'
+        + '<td class="num">' + km + '<div class="muted">' + fmtDur(t.duration_s) + '</div></td>'
+        + '<td class="num">' + t.point_count + '（' + t.fix_count + '）</td>'
+        + '<td class="num">' + maxKmh + '</td>'
+        + '<td><div class="trip-actions">'
+        + '<a class="btn btn-sm" href="/trips/' + t.id + '/download.kml">KML曲线</a>'
+        + '<a class="btn btn-sm" href="/trips/' + t.id + '/download.kml?pts=1">KML带点</a>'
+        + '<a class="btn btn-sm" href="/trips/' + t.id + '/download.gpx">GPX</a>'
+        + '<a class="btn btn-sm" href="/trips/' + t.id + '/download.csv">CSV</a>'
+        + '</div></td>'
+        + '<td><div class="trip-actions">'
+        + '<a class="btn btn-sm btn-primary" href="/trips/' + t.id + '">查看轨迹</a>'
+        + '<button class="btn btn-sm" onclick="openEdit(' + t.id + ')">编辑</button>'
+        + '<button class="btn btn-sm btn-danger" onclick="delTrip(' + t.id + ')">删除</button>'
+        + '</div></td>'
+        + '</tr>';
+    }).join('');
+  }).catch(function(e){ showMsg(e.message, 'danger'); });
+}
+function openEdit(id){
+  var t = tripsCache.find(function(x){ return x.id === id; });
+  if(!t) return;
+  document.getElementById('editId').value = t.id;
+  document.getElementById('editName').value = t.name || '';
+  document.getElementById('editNotes').value = t.notes || '';
+  document.getElementById('editModal').classList.add('open');
+}
+function closeEdit(){ document.getElementById('editModal').classList.remove('open'); }
+function saveEdit(){
+  var id = document.getElementById('editId').value;
+  var name = document.getElementById('editName').value.trim();
+  var notes = document.getElementById('editNotes').value.trim();
+  if(!name){ alert('出行名称不能为空'); return; }
+  apiFetch('/api/trips/' + id + '/update', {
+    method: 'POST',
+    body: JSON.stringify({name: name, notes: notes})
+  }).then(function(){
+    closeEdit();
+    showMsg('已更新出行信息', 'ok');
+    loadTrips();
+  }).catch(function(e){ alert(e.message); });
+}
+function delTrip(id){
+  var t = tripsCache.find(function(x){ return x.id === id; });
+  if(!confirm('确认永久删除归档「' + (t ? t.name : '#' + id) + '」及其所有快照轨迹点？此操作不可撤销。')) return;
+  apiFetch('/api/trips/' + id + '/delete', {method: 'POST', body: JSON.stringify({})})
+    .then(function(){
+      showMsg('已删除出行归档 #' + id, 'ok');
+      loadTrips();
+    }).catch(function(e){ showMsg(e.message, 'danger'); });
+}
+loadTrips();
+</script>
+{% endblock %}

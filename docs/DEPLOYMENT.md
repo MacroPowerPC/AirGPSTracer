@@ -19,7 +19,8 @@
 
 ```bash
 sudo mkdir -p /opt/gps-receiver/static
-sudo cp code/server.py code/db.py /opt/gps-receiver/
+sudo cp code/server.py code/server_db.py code/server_track.py code/db.py /opt/gps-receiver/
+sudo cp -r code/templates /opt/gps-receiver/
 ```
 
 > **提示（静态资源）**：Web 地图页面使用本地托管的 Leaflet（`/static/leaflet.css`、`/static/leaflet.js` 及 `static/images/` 下的 marker 图标）。请下载 Leaflet 1.9.x 发行包并将 `leaflet.css`、`leaflet.js` 和 `images/` 放入 `/opt/gps-receiver/static/`。
@@ -44,7 +45,8 @@ sudo nano /opt/gps-receiver/.env
 
 关键配置项说明：
 - `GPS_TOKEN`：设备上报与心跳鉴权密钥，需与设备端 `code/config.lua` 中的 `token` 完全一致。
-- `GPS_VIEW_USER` / `GPS_VIEW_PASS`：Web 控制台、导出接口及 `/diag` 诊断页的 HTTP Basic Auth 账号密码。
+- `GPS_VIEW_USER` / `GPS_VIEW_PASS`：Web 控制台、导出接口及 `/diag` 诊断页的初始登录账号与密码（支持浏览器 Session Cookie 登录及 HTTP Basic Auth 兼容）。在系统管理页修改密码后，新密码会以 PBKDF2-SHA256 加盐哈希存入 SQLite `app_settings` 表并覆盖环境变量初始密码，且不影响 `GPS_TOKEN`。
+- **忘记网页密码应急恢复**：SSH 登录服务器后执行 `python3 /opt/gps-receiver/db.py reset-pass` 即可清除数据库自定义密码，立即回退至 `.env` 中的 `GPS_VIEW_PASS`。
 - `GPS_HOST` / `GPS_PORT`：默认绑定 `127.0.0.1:8089`，仅对本机 Nginx 暴露。
 - `GPS_DB`、`GPS_LOG`、`GPS_DIAG_LOG`：SQLite 数据库与日志文件路径。
 
@@ -85,5 +87,5 @@ journalctl -u gps-receiver -f
 ## 6. 日常运维与升级
 
 - **数据库备份**：定期备份 `/opt/gps-receiver/gps.db`（建议先停止服务或使用 `sqlite3 gps.db ".backup 'gps.bak.db'"` 在线热备）。
-- **版本升级**：备份原 `server.py` 后覆盖新版 `code/server.py`，执行 `sudo systemctl restart gps-receiver` 即可。
-- **数据清理**：如需按条件清理异常轨迹点，请使用配套脚本 `code/db.py`。
+- **版本升级**：备份原 `server.py` 与 `gps.db` 后，同步新版 `code/server.py`、`code/server_db.py`、`code/server_track.py`、`code/db.py` 与 `code/templates/` 至 `/opt/gps-receiver/`，执行 `sudo systemctl restart gps-receiver` 即可（新表自动迁移初始化）。
+- **数据清理与归档**：可直接在 Web 控制台 `/data`（数据管理页）完成按起止编号归档出行记录与主表清理，也可继续使用命令行脚本 `code/db.py`。

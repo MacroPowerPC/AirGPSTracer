@@ -24,6 +24,24 @@
 | `1.2.1` | **已烧录（由 1.3.0 替代）**；2026-12-26 19:38 实机烧录（`仅下载脚本`，不清 fs/kv） | 补丁号：修复 1.2.0 两处实机固件适配问题 | 见下方「1.2.1 详细变更」。归档：[releases/v1.2.1/main.lua](releases/v1.2.1/main.lua) |
 | `1.3.0` | **实机运行中**；2026-12-27 01:45 实机烧录（`仅下载脚本`，不清 fs/kv） | 次版本号：敏感配置抽离与开源准备 | 见下方「1.3.0 详细变更」。归档：[releases/v1.3.0/main.lua](releases/v1.3.0/main.lua) |
 
+## 服务端管理后台升级（2026-12-27，仅服务端变更，设备端保持 `1.3.0` 不变）
+
+- **轻模块化拆分（零新增第三方依赖）**：
+  - 后端拆分为 `code/server.py`（Flask 入口与鉴权/路由）、`code/server_db.py`（SQLite 建表迁移、设置/密码哈希、历史心跳、出行归档、数据清理）、`code/server_track.py`（轨迹统计、平滑抽稀与 CSV/GPX/KML 生成），前端采用 `code/templates/` 统一导航模板，Nginx 无需改动。
+- **双通道认证与在线修改访问密码**：
+  - 新增 Session Cookie 登录/登出页（带 CSRF 防护），同时保留 HTTP Basic Auth 兼容运维脚本与监控；
+  - 支持在 `/system` 修改网页访问密码（PBKDF2-SHA256 加盐哈希落库，变更后旧会话与旧口令立即失效），与设备上传 `GPS_TOKEN` 完全隔离，不影响 Air780 数据上报；`code/db.py` 新增 `reset-pass` 应急回退命令。
+- **数据管理页与轨迹出行归档（`/data`、`/trips`、`/trips/<id>`）**：
+  - 支持按主表起止编号预览统计与小地图轨迹，将指定片段深拷贝保存为独立出行记录（支持可选勾选归档后删除主表记录），每条出行支持单独地图查看与 KML（平滑曲线/带点）/GPX/CSV 下载；
+  - 将原 `code/db.py` 的全部删除/清空/初始化操作集成到网页端，强制前置范围预览，批量与全清操作要求输入确认词 `DELETE`，且清理主表不影响已归档出行。
+- **系统管理页与历史心跳分析（`/system`）**：
+  - `POST /status` 新增历史心跳落库（`heartbeats` 表），服务重启后自动恢复最新设备状态；
+  - 提供原生 SVG 趋势图表（VBAT 电压、Lua 内存、设备缓存、心跳到达间隔）与分页明细，整合原 `/diag` 诊断日志视图与服务端存储/磁盘状态概览。
+- **自动化验证与生产上线验收（2026-12-27 02:56）**：
+  - `tests/server_status_test.py`、`tests/server_admin_test.py` 与老库副本自动迁移验证全部通过；
+  - 生产服务器已热备 `server.py.bak.20261227_025514` 与 `gps.db.bak.20261227_025514`，同步 `server.py`（MD5 `cba4dcf0577fca689f2a1d0bef362ef9`）、`server_db.py`、`server_track.py`、`db.py` 与 `templates/` 后重启 `gps-receiver` 为 `active`；
+  - 线上验收 `/login`、`/`、`/trips`、`/data`、`/system`、`/diag`、`/status`、`/meta`、`/api/trips`、`/api/heartbeats`、`/api/system/info` 均 `200`，未登录 HTML 正确 `302` 跳转 `/login`、未登录 API 返回 `401`。
+
 ## 1.3.0 详细变更与实机验收（2026-12-27，已发布）
 
 - **敏感配置分离（`code/main.lua` + `code/config.example.lua`）**：
