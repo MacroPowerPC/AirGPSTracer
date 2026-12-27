@@ -29,5 +29,7 @@ __pycache__/
 *.py[cod]
 hardware/power-supply/build/
 hardware/pt7-float-charger/build/
+hardware/BOX-MyAir780/docs/dsh-deepair.md
+hardware/BOX-MyAir780/output/*.gcode
 .DS_Store
 Thumbs.db

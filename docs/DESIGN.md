@@ -11,6 +11,7 @@
 - **状态指示灯**：板载蓝色 LED（`GPIO27`，高电平点亮），由独立协程 `led_task` 统一驱动，避免多任务抢占引脚。
 - **电源测量**：通过 `adc.open(adc.CH_VBAT)` 采集 7 次 VBAT 主供电脚电压（mV），去极值平均后换算为伏特（V）随心跳上报。
 - **扩展硬件**：
+  - `hardware/BOX-MyAir780/`：Air780EGG 双天线 3D 打印外壳 V3（外形 `48.6 × 98.8 × 13.8 mm`，全周阶梯子母止口免支撑打印、四角 M2 外置防转螺母紧固、USB-C 宽松开口、GPS 降高底座与 4G FPC 天线浅槽）。
   - `hardware/power-supply/`：Air780EGG 电源管理板设计。
   - `hardware/pt7-float-charger/`：12V 浮充电源管理设计。
 

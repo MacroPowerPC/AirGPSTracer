@@ -17,6 +17,7 @@
   - 内置地图轨迹回放、双滑块时间范围筛选、分页列表、实时设备状态栏（电压 `bat`、内存 `mem/free_mem`、版本 `ver`、自愈/重启原因 `rst/heal`）与诊断日志页 `/diag`。
   - 支持导出 **CSV**、**GPX 1.1**、**KML**（支持漂移收拢、稀疏段加密与移动平均平滑）。
 - **配套硬件设计**
+  - `hardware/BOX-MyAir780/`：Air780EGG 双天线 3D 打印外壳 V3（CadQuery 建模源码、STEP/STL、BOM 与装配图纸）。
   - `hardware/power-supply/`：Air780EGG 电源管理板原理图/PCB 与 BOM。
   - `hardware/pt7-float-charger/`：12V 浮充电源管理硬件资料。
 
@@ -57,7 +58,10 @@ AirGPSTracer/
 │  ├─ DESIGN.md              # 系统设计、状态机与协议说明
 │  ├─ DEPLOYMENT.md          # 服务端部署与 HTTPS 配置指南
 │  └─ USAGE.md               # 设备烧录、Web 端操作与排查指南
-├─ hardware/                 # 电源管理与浮充充电器硬件工程资料
+├─ hardware/
+│  ├─ BOX-MyAir780/          # Air780EGG 双天线 3D 打印外壳 V3（STEP/STL、脚本、BOM、图纸）
+│  ├─ power-supply/          # 电源管理板原理图/PCB 与 BOM
+│  └─ pt7-float-charger/     # 12V 浮充电源管理硬件资料
 ├─ tests/                    # 设备端（Lua）与服务端（Python）回归测试
 ├─ tools/                    # LuaTools 烧录辅助脚本
 ├─ CHANGELOG.md              # 版本变更记录
